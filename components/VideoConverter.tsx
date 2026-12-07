@@ -3,6 +3,7 @@
 import { useCallback, useState, useRef, useEffect } from "react";
 import { useDropzone, type FileRejection } from "react-dropzone";
 import { convertFile, formatFileSize, RESOLUTION_PRESETS } from "@/lib/ffmpeg-utils";
+import { consumePendingIntakeFiles } from "@/lib/intake-handoff";
 import VideoTimelineTrimmer from "./VideoTimelineTrimmer";
 import {
   FileVideo,
@@ -15,6 +16,7 @@ import {
   Zap,
   Check,
   X,
+  Download,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -132,6 +134,7 @@ export default function VideoConverter() {
   const [convertedResult, setConvertedResult] = useState<{
     filename: string;
     size: number;
+    downloadUrl: string;
   } | null>(null);
   const [activePreset, setActivePreset] = useState<PresetId>("custom");
   const [targetFormat, setTargetFormat] = useState("mp4");
@@ -162,6 +165,14 @@ export default function VideoConverter() {
       }
     };
   }, [videoUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (convertedResult?.downloadUrl) {
+        URL.revokeObjectURL(convertedResult.downloadUrl);
+      }
+    };
+  }, [convertedResult]);
 
   const applyPreset = (presetId: PresetId) => {
     setActivePreset(presetId);
@@ -236,6 +247,13 @@ export default function VideoConverter() {
     };
   }, []);
 
+  useEffect(() => {
+    const handoffFiles = consumePendingIntakeFiles("/video");
+    if (handoffFiles.length > 0) {
+      onDropAccepted(handoffFiles);
+    }
+  }, [onDropAccepted]);
+
   const onDropRejected = useCallback((rejections: FileRejection[]) => {
     const first = rejections[0];
     const name = first?.file?.name || "Selected file";
@@ -262,6 +280,7 @@ export default function VideoConverter() {
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
     onDropAccepted,
     onDropRejected,
+    noKeyboard: true,
     accept: {
       "video/*": [".mp4", ".mov", ".webm", ".avi", ".mkv", ".mpeg", ".mpg", ".flv"],
     },
@@ -318,11 +337,11 @@ export default function VideoConverter() {
       a.href = url;
       a.download = result.filename;
       a.click();
-      URL.revokeObjectURL(url);
 
       setConvertedResult({
         filename: result.filename,
         size: result.convertedSize,
+        downloadUrl: url,
       });
 
       toast({
@@ -368,7 +387,7 @@ export default function VideoConverter() {
                 key={preset.id}
                 type="button"
                 onClick={() => applyPreset(preset.id)}
-                className={`px-3 py-1.5 rounded-sm text-xs border transition-colors min-h-[34px] inline-flex items-center gap-2 ${
+                className={`px-3 py-2 rounded-sm text-xs border transition-colors min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-2 ${
                   active
                     ? "bg-[#F59E0B] text-[#111317] border-[#F59E0B] font-bold"
                     : "bg-[#0E1013] text-[#B0B6C0] border-[#2B3038] hover:text-[#F1EFEA] hover:border-[#525A66] font-semibold"
@@ -452,6 +471,7 @@ export default function VideoConverter() {
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 text-sm sm:text-base font-bold text-[#F1EFEA]">
               <Upload
+                aria-hidden="true"
                 className={`w-4 h-4 shrink-0 ${
                   isDragActive ? "text-[#F59E0B]" : "text-[#B0B6C0]"
                 }`}
@@ -481,7 +501,7 @@ export default function VideoConverter() {
               onClick={open}
               className="inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] font-bold text-xs sm:text-sm px-5 py-3 rounded-sm transition-colors min-h-[44px]"
             >
-              <Upload className="w-4 h-4" strokeWidth={2} />
+              <Upload className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
               <span>{file ? "Replace Video" : "Load Video File"}</span>
             </button>
             {file && (
@@ -489,9 +509,9 @@ export default function VideoConverter() {
                 type="button"
                 onClick={clearVideo}
                 aria-label="Clear loaded video"
-                className="inline-flex items-center justify-center border border-[#3D4450] bg-[#16191D] hover:border-[#F1EFEA] text-[#B0B6C0] hover:text-[#F1EFEA] px-3 py-3 rounded-sm min-h-[44px]"
+                className="inline-flex items-center justify-center border border-[#3D4450] bg-[#16191D] hover:border-[#F1EFEA] text-[#B0B6C0] hover:text-[#F1EFEA] px-3 py-3 rounded-sm min-h-[44px] min-w-[44px]"
               >
-                <X className="w-4 h-4" strokeWidth={1.75} />
+                <X className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -504,13 +524,13 @@ export default function VideoConverter() {
             className="mt-3 pt-3 border-t border-[#2B3038] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
           >
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-[#EF4444] shrink-0" strokeWidth={1.75} />
+              <AlertCircle className="w-4 h-4 text-[#EF4444] shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>{intakeError}</span>
             </div>
             <button
               type="button"
               onClick={() => setIntakeError(null)}
-              className="text-[#B0B6C0] hover:text-[#F1EFEA] px-2 py-1"
+              className="text-[#B0B6C0] hover:text-[#F1EFEA] px-3 py-2 min-h-[40px]"
             >
               Dismiss
             </button>
@@ -524,7 +544,7 @@ export default function VideoConverter() {
         <div className="lg:col-span-7 deck-chassis-elevation border border-[#2B3038] rounded-sm p-5 sm:p-6 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <FileVideo className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+              <FileVideo className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} aria-hidden="true" />
               <h2 className="text-base font-bold text-[#F1EFEA]">
                 Local Video Monitor
               </h2>
@@ -593,7 +613,7 @@ export default function VideoConverter() {
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+                <Sliders className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} aria-hidden="true" />
                 <h2 className="text-base font-bold text-[#F1EFEA]">
                   Output &amp; Encode Console
                 </h2>
@@ -725,7 +745,7 @@ export default function VideoConverter() {
                       "Audio stream"
                     )
                   }
-                  className={`w-full px-3 py-2 border rounded-sm text-xs font-semibold inline-flex items-center justify-between transition-colors min-h-[36px] ${
+                  className={`w-full px-3 py-2 border rounded-sm text-xs font-semibold inline-flex items-center justify-between gap-2 transition-colors min-h-[42px] sm:min-h-[38px] ${
                     removeAudio
                       ? "bg-[#16191D] border-[#F59E0B] text-[#F59E0B]"
                       : "bg-[#0E1013] border-[#2B3038] text-[#F1EFEA] hover:border-[#525A66]"
@@ -733,11 +753,25 @@ export default function VideoConverter() {
                 >
                   <span className="inline-flex items-center gap-1.5">
                     {removeAudio ? (
-                      <VolumeX className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <VolumeX className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                     ) : (
-                      <Volume2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                      <Volume2 className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                     )}
                     <span>{removeAudio ? "Audio Muted" : "Audio Kept"}</span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`w-7 h-4 rounded-sm border p-0.5 flex items-center transition-colors ${
+                      removeAudio
+                        ? "bg-[#1D2127] border-[#F59E0B] justify-start"
+                        : "bg-[#1D2127] border-[#10B981] justify-end"
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-sm ${
+                        removeAudio ? "bg-[#F59E0B]" : "bg-[#10B981]"
+                      }`}
+                    />
                   </span>
                 </button>
               </div>
@@ -747,18 +781,28 @@ export default function VideoConverter() {
           {/* Convert Actuator & Progress */}
           <div className="space-y-3 pt-3 border-t border-[#2B3038]">
             {settingsNotice && (
-              <p className="text-xs text-[#F59E0B]">{settingsNotice}</p>
+              <p role="status" aria-live="polite" className="text-xs text-[#F59E0B]">
+                {settingsNotice}
+              </p>
             )}
 
             {convertedResult && !converting && (
-              <div className="deck-well-inset border border-[#2B3038] rounded-sm px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 text-[#F1EFEA] truncate">
-                  <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" strokeWidth={2} />
-                  <span className="truncate">{convertedResult.filename}</span>
-                </span>
-                <span className="deck-tabular text-[#10B981] shrink-0">
-                  {formatFileSize(convertedResult.size)} · 0 B TX
-                </span>
+              <div className="deck-well-inset border border-[#2B3038] rounded-sm px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="min-w-0 flex-1 flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span className="text-[#F1EFEA] truncate">{convertedResult.filename}</span>
+                  <span className="deck-tabular text-[#10B981] shrink-0">
+                    {formatFileSize(convertedResult.size)} · 0 B TX
+                  </span>
+                </div>
+                <a
+                  href={convertedResult.downloadUrl}
+                  download={convertedResult.filename}
+                  className="inline-flex items-center gap-1.5 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] font-bold px-3 py-1.5 rounded-sm transition-colors min-h-[36px] shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                  <span>Download</span>
+                </a>
               </div>
             )}
 
@@ -783,16 +827,17 @@ export default function VideoConverter() {
               type="button"
               onClick={convert}
               disabled={!file || converting}
-              className="w-full inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] px-5 py-3 rounded-sm text-sm font-bold transition-colors min-h-[44px] disabled:opacity-45 disabled:cursor-not-allowed"
+              aria-busy={converting}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] px-5 py-3 rounded-sm text-sm font-bold transition-colors min-h-[44px] disabled:bg-[#1D2127] disabled:text-[#9CA3AF] disabled:border disabled:border-[#2B3038] disabled:cursor-not-allowed"
             >
               {converting ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} aria-hidden="true" />
                   <span>Converting Locally ({progress}%)</span>
                 </>
               ) : (
                 <>
-                  <Zap className="w-4 h-4" strokeWidth={2} />
+                  <Zap className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
                   <span>Convert Video</span>
                 </>
               )}
