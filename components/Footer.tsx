@@ -3,10 +3,20 @@
 import Link from "next/link";
 import ConvertZoneLogo from "@/components/ConvertZoneLogo";
 
-export default function Footer({ tone = "default" }: { tone?: "default" | "bay" }) {
+export default function Footer({
+  tone = "default",
+  noTopMargin = false,
+}: {
+  tone?: "default" | "bay";
+  noTopMargin?: boolean;
+}) {
   if (tone === "bay") {
     return (
-      <footer className="border-t border-[#2B3038] bg-[#121519] py-8 mt-12">
+      <footer
+        className={`border-t border-[#2B3038] bg-[#121519] py-8 ${
+          noTopMargin ? "mt-0" : "mt-12"
+        }`}
+      >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
           <div className="flex items-center gap-3">
             <ConvertZoneLogo size={30} tone="bay" />

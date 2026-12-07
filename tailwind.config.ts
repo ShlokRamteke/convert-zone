@@ -11,7 +11,7 @@ const config: Config = {
     extend: {
       fontFamily: {
         mono: ['JetBrains Mono', 'monospace'],
-        display: ['Space Grotesk', 'sans-serif'],
+        display: ['Archivo', 'system-ui', 'sans-serif'],
       },
       colors: {
         'cyber-black': '#0a0a0a',

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDropzone, type FileRejection } from "react-dropzone";
 import { convertAudio } from "@/lib/ffmpeg-utils";
+import { createZipArchive } from "@/lib/zip-utils";
+import { consumePendingIntakeFiles } from "@/lib/intake-handoff";
 import {
   Upload,
   Zap,
@@ -76,15 +78,19 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+interface TrimRange {
+  enabled: boolean;
+  startTime: string;
+  durationSec: number;
+}
+
 export default function AudioConverter() {
   const [files, setFiles] = useState<FileWithStatus[]>([]);
   const [inspectedIndex, setInspectedIndex] = useState(0);
   const [converting, setConverting] = useState(false);
   const [targetFormat, setTargetFormat] = useState("mp3");
   const [quality, setQuality] = useState("320");
-  const [trimEnabled, setTrimEnabled] = useState(false);
-  const [startTime, setStartTime] = useState("00:00:00");
-  const [durationSec, setDurationSec] = useState(0);
+  const [trimById, setTrimById] = useState<Record<string, TrimRange>>({});
   const [volume, setVolume] = useState(100);
   const [sampleRate, setSampleRate] = useState(0);
   const [channels, setChannels] = useState(0);
@@ -145,6 +151,13 @@ export default function AudioConverter() {
     });
   }, []);
 
+  useEffect(() => {
+    const handoffFiles = consumePendingIntakeFiles("/audio");
+    if (handoffFiles.length > 0) {
+      onDropAccepted(handoffFiles);
+    }
+  }, [onDropAccepted]);
+
   const onDropRejected = useCallback((rejections: FileRejection[]) => {
     const first = rejections[0];
     const name = first?.file?.name || "Selected file";
@@ -157,6 +170,14 @@ export default function AudioConverter() {
       const target = prev[index];
       if (target?.downloadUrl) {
         URL.revokeObjectURL(target.downloadUrl);
+      }
+      if (target) {
+        setTrimById((prevTrims) => {
+          if (!(target.id in prevTrims)) return prevTrims;
+          const copy = { ...prevTrims };
+          delete copy[target.id];
+          return copy;
+        });
       }
       const next = prev.filter((_, i) => i !== index);
       setInspectedIndex((curr) => {
@@ -175,6 +196,7 @@ export default function AudioConverter() {
     downloadUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     downloadUrlsRef.current = [];
     setFiles([]);
+    setTrimById({});
     setInspectedIndex(0);
     setIntakeError(null);
     setSettingsNotice(null);
@@ -183,9 +205,10 @@ export default function AudioConverter() {
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
     onDropAccepted,
     onDropRejected,
+    noKeyboard: true,
     accept: {
       "audio/*": [".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"],
-      "video/*": [".mp4", ".webm", ".mov", ".avi", ".mkv"],
+      "video/*": [".mp4", ".webm", ".mov", ".avi", ".mkv", ".mpeg", ".mpg", ".flv"],
     },
     maxFiles: 10,
   });
@@ -198,12 +221,46 @@ export default function AudioConverter() {
     a.click();
   };
 
-  const downloadAllCompleted = () => {
-    files.forEach((f) => {
-      if (f.status === "completed" && f.downloadUrl) {
-        downloadFile(f);
-      }
-    });
+  const downloadAllCompleted = async () => {
+    const completed = files.filter((f) => f.status === "completed" && f.downloadUrl);
+    if (completed.length === 0) return;
+
+    if (completed.length === 1) {
+      downloadFile(completed[0]);
+      return;
+    }
+
+    try {
+      const zipEntries = await Promise.all(
+        completed.map(async (item) => {
+          const res = await fetch(item.downloadUrl!);
+          const blob = await res.blob();
+          const baseName = item.file.name.replace(/\.[^/.]+$/, "");
+          return {
+            name: `${baseName}_converted.${targetFormat}`,
+            blob,
+          };
+        })
+      );
+
+      const zipBlob = await createZipArchive(zipEntries);
+      const zipUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement("a");
+      a.href = zipUrl;
+      a.download = "convertzone_audio.zip";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
+
+      toast({
+        title: "Audio ZIP Created",
+        description: `Downloaded ${completed.length} tracks in convertzone_audio.zip`,
+      });
+    } catch (err) {
+      console.error("ZIP creation failed:", err);
+      completed.forEach((item, index) => {
+        setTimeout(() => downloadFile(item), index * 300);
+      });
+    }
   };
 
   const buildAudioOptions = (
@@ -217,9 +274,10 @@ export default function AudioConverter() {
     if (item.isVideoSource) {
       opts.extractFromVideo = true;
     }
-    if (trimEnabled && durationSec > 0) {
-      opts.startTime = startTime;
-      opts.duration = String(durationSec);
+    const itemTrim = trimById[item.id];
+    if (itemTrim?.enabled && itemTrim.durationSec > 0) {
+      opts.startTime = itemTrim.startTime;
+      opts.duration = String(itemTrim.durationSec);
     }
     if (volume !== 100) {
       opts.volume = volume / 100;
@@ -234,30 +292,29 @@ export default function AudioConverter() {
   };
 
   const convert = async () => {
-    if (!files.length || converting) return;
+    const snapshot = [...files];
+    const pendingItems = snapshot.filter((f) => f.status !== "completed");
+    if (pendingItems.length === 0 || converting) return;
     setSettingsNotice(null);
 
     try {
       setConverting(true);
       let successCount = 0;
 
-      for (let i = 0; i < files.length; i++) {
-        const item = files[i];
-        if (item.status === "completed") continue;
-
-        setFiles((prev) => {
-          const next = [...prev];
-          if (next[i]) next[i] = { ...next[i], status: "converting", progress: 0, errorMessage: undefined };
-          return next;
-        });
+      for (const item of pendingItems) {
+        setFiles((prev) =>
+          prev.map((f) =>
+            f.id === item.id
+              ? { ...f, status: "converting", progress: 0, errorMessage: undefined }
+              : f
+          )
+        );
 
         try {
           const opts = buildAudioOptions(item, (prog: number) => {
-            setFiles((prev) => {
-              const next = [...prev];
-              if (next[i]) next[i] = { ...next[i], progress: prog };
-              return next;
-            });
+            setFiles((prev) =>
+              prev.map((f) => (f.id === item.id ? { ...f, progress: prog } : f))
+            );
           });
 
           const result = await convertAudio(item.file, targetFormat, opts);
@@ -265,32 +322,32 @@ export default function AudioConverter() {
           downloadUrlsRef.current.push(url);
           successCount += 1;
 
-          setFiles((prev) => {
-            const next = [...prev];
-            if (next[i]) {
-              next[i] = {
-                ...next[i],
-                status: "completed",
-                progress: 100,
-                convertedSize: result.convertedSize,
-                downloadUrl: url,
-              };
-            }
-            return next;
-          });
+          setFiles((prev) =>
+            prev.map((f) =>
+              f.id === item.id
+                ? {
+                    ...f,
+                    status: "completed",
+                    progress: 100,
+                    convertedSize: result.convertedSize,
+                    downloadUrl: url,
+                  }
+                : f
+            )
+          );
         } catch (fileError) {
           console.error(`Error processing file ${item.file.name}:`, fileError);
-          setFiles((prev) => {
-            const next = [...prev];
-            if (next[i]) {
-              next[i] = {
-                ...next[i],
-                status: "error",
-                errorMessage: "Conversion failed in browser worker.",
-              };
-            }
-            return next;
-          });
+          setFiles((prev) =>
+            prev.map((f) =>
+              f.id === item.id
+                ? {
+                    ...f,
+                    status: "error",
+                    errorMessage: "Conversion failed in browser worker.",
+                  }
+                : f
+            )
+          );
         }
       }
 
@@ -298,6 +355,12 @@ export default function AudioConverter() {
         toast({
           title: "Audio processed locally",
           description: `${successCount} file${successCount > 1 ? "s" : ""} ready to download (0 bytes uploaded).`,
+        });
+      } else {
+        toast({
+          title: "Conversion error",
+          description: "Failed to decode or encode queued audio tracks.",
+          variant: "destructive",
         });
       }
     } finally {
@@ -310,38 +373,38 @@ export default function AudioConverter() {
     if (!item || converting) return;
     setSettingsNotice(null);
 
-    setFiles((prev) => {
-      const next = [...prev];
-      if (next[index]) next[index] = { ...next[index], status: "converting", progress: 0, errorMessage: undefined };
-      return next;
-    });
+    setFiles((prev) =>
+      prev.map((f) =>
+        f.id === item.id
+          ? { ...f, status: "converting", progress: 0, errorMessage: undefined }
+          : f
+      )
+    );
 
     try {
       const opts = buildAudioOptions(item, (prog: number) => {
-        setFiles((prev) => {
-          const next = [...prev];
-          if (next[index]) next[index] = { ...next[index], progress: prog };
-          return next;
-        });
+        setFiles((prev) =>
+          prev.map((f) => (f.id === item.id ? { ...f, progress: prog } : f))
+        );
       });
 
       const result = await convertAudio(item.file, targetFormat, opts);
       const url = URL.createObjectURL(result.blob);
       downloadUrlsRef.current.push(url);
 
-      setFiles((prev) => {
-        const next = [...prev];
-        if (next[index]) {
-          next[index] = {
-            ...next[index],
-            status: "completed",
-            progress: 100,
-            convertedSize: result.convertedSize,
-            downloadUrl: url,
-          };
-        }
-        return next;
-      });
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === item.id
+            ? {
+                ...f,
+                status: "completed",
+                progress: 100,
+                convertedSize: result.convertedSize,
+                downloadUrl: url,
+              }
+            : f
+        )
+      );
 
       toast({
         title: "Track ready",
@@ -349,17 +412,17 @@ export default function AudioConverter() {
       });
     } catch (fileError) {
       console.error(`Error processing file ${item.file.name}:`, fileError);
-      setFiles((prev) => {
-        const next = [...prev];
-        if (next[index]) {
-          next[index] = {
-            ...next[index],
-            status: "error",
-            errorMessage: "Failed to decode or encode this track.",
-          };
-        }
-        return next;
-      });
+      setFiles((prev) =>
+        prev.map((f) =>
+          f.id === item.id
+            ? {
+                ...f,
+                status: "error",
+                errorMessage: "Failed to decode or encode this track.",
+              }
+            : f
+        )
+      );
       toast({
         title: "Conversion error",
         description: `Could not convert ${item.file.name}.`,
@@ -369,6 +432,7 @@ export default function AudioConverter() {
   };
 
   const inspectedItem = files[inspectedIndex] ?? files[0] ?? null;
+  const inspectedTrim = inspectedItem ? trimById[inspectedItem.id] : undefined;
   const completedCount = files.filter((f) => f.status === "completed").length;
   const pendingCount = files.filter((f) => f.status !== "completed").length;
 
@@ -436,6 +500,7 @@ export default function AudioConverter() {
           <div className="space-y-1">
             <div className="flex items-center gap-2.5 text-sm sm:text-base font-bold text-[#F1EFEA]">
               <Upload
+                aria-hidden="true"
                 className={`w-4 h-4 shrink-0 ${
                   isDragActive ? "text-[#F59E0B]" : "text-[#B0B6C0]"
                 }`}
@@ -468,7 +533,7 @@ export default function AudioConverter() {
             }}
             className="inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] font-bold text-xs sm:text-sm px-5 py-3 rounded-sm transition-colors min-h-[44px] shrink-0"
           >
-            <Upload className="w-4 h-4" strokeWidth={2} />
+            <Upload className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
             <span>Load Audio / Video</span>
           </button>
         </div>
@@ -480,13 +545,13 @@ export default function AudioConverter() {
             className="mt-3 pt-3 border-t border-[#2B3038] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
           >
             <div className="flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-[#EF4444] shrink-0" strokeWidth={1.75} />
+              <AlertCircle className="w-4 h-4 text-[#EF4444] shrink-0" strokeWidth={1.75} aria-hidden="true" />
               <span>{intakeError}</span>
             </div>
             <button
               type="button"
               onClick={() => setIntakeError(null)}
-              className="text-[#B0B6C0] hover:text-[#F1EFEA] px-2 py-1"
+              className="text-[#B0B6C0] hover:text-[#F1EFEA] px-3 py-2 min-h-[40px]"
             >
               Dismiss
             </button>
@@ -524,11 +589,28 @@ export default function AudioConverter() {
             <AudioWaveformTrimmer
               key={inspectedItem ? inspectedItem.id : "empty-trimmer"}
               file={inspectedItem ? inspectedItem.file : null}
-              trimEnabled={trimEnabled}
-              onToggleTrim={setTrimEnabled}
+              trimEnabled={Boolean(inspectedTrim?.enabled)}
+              onToggleTrim={(enabled) => {
+                if (!inspectedItem) return;
+                setTrimById((prev) => ({
+                  ...prev,
+                  [inspectedItem.id]: {
+                    startTime: prev[inspectedItem.id]?.startTime ?? "00:00:00",
+                    durationSec: prev[inspectedItem.id]?.durationSec ?? 0,
+                    enabled,
+                  },
+                }));
+              }}
               onTrimChange={(start, _end, duration) => {
-                setStartTime(start);
-                setDurationSec(duration);
+                if (!inspectedItem) return;
+                setTrimById((prev) => ({
+                  ...prev,
+                  [inspectedItem.id]: {
+                    enabled: prev[inspectedItem.id]?.enabled ?? false,
+                    startTime: start,
+                    durationSec: duration,
+                  },
+                }));
               }}
             />
           </div>
@@ -539,7 +621,7 @@ export default function AudioConverter() {
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Sliders className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+                <Sliders className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} aria-hidden="true" />
                 <h2 className="text-base font-bold text-[#F1EFEA]">
                   Output &amp; Gain Console
                 </h2>
@@ -610,7 +692,7 @@ export default function AudioConverter() {
                   htmlFor="audio-volume-range"
                   className="font-semibold text-[#B0B6C0] inline-flex items-center gap-1.5"
                 >
-                  <Volume2 className="w-3.5 h-3.5 text-[#B0B6C0]" strokeWidth={1.75} />
+                  <Volume2 className="w-3.5 h-3.5 text-[#B0B6C0]" strokeWidth={1.75} aria-hidden="true" />
                   <span>Volume Gain</span>
                 </label>
                 <span className="deck-tabular font-semibold text-[#F1EFEA]">
@@ -691,22 +773,25 @@ export default function AudioConverter() {
 
           <div className="space-y-2 pt-2 border-t border-[#2B3038]">
             {settingsNotice && (
-              <p className="text-xs text-[#F59E0B]">{settingsNotice}</p>
+              <p role="status" aria-live="polite" className="text-xs text-[#F59E0B]">
+                {settingsNotice}
+              </p>
             )}
             <button
               type="button"
               onClick={convert}
               disabled={converting || files.length === 0 || pendingCount === 0}
-              className="w-full inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] px-5 py-3 rounded-sm text-sm font-bold transition-colors min-h-[44px] disabled:opacity-45 disabled:cursor-not-allowed"
+              aria-busy={converting}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] px-5 py-3 rounded-sm text-sm font-bold transition-colors min-h-[44px] disabled:bg-[#1D2127] disabled:text-[#9CA3AF] disabled:border disabled:border-[#2B3038] disabled:cursor-not-allowed"
             >
               {converting ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} aria-hidden="true" />
                   <span>Processing in Browser RAM...</span>
                 </>
               ) : (
                 <>
-                  <Zap className="w-4 h-4" strokeWidth={2} />
+                  <Zap className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
                   <span>
                     {files.length > 0
                       ? `Convert ${pendingCount > 0 ? pendingCount : files.length} Track${
@@ -741,17 +826,17 @@ export default function AudioConverter() {
               <button
                 type="button"
                 onClick={downloadAllCompleted}
-                className="inline-flex items-center gap-1.5 border border-[#3D4450] bg-[#1D2127] hover:border-[#F59E0B] text-[#F1EFEA] text-xs font-semibold px-3 py-1.5 rounded-sm transition-colors"
+                className="inline-flex items-center gap-1.5 border border-[#3D4450] bg-[#1D2127] hover:border-[#F59E0B] text-[#F1EFEA] text-xs font-semibold px-3 py-2 rounded-sm transition-colors min-h-[40px]"
               >
-                <Download className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Download All ({completedCount})</span>
+                <Download className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <span>Download ZIP ({completedCount})</span>
               </button>
             )}
             {files.length > 0 && (
               <button
                 type="button"
                 onClick={clearAll}
-                className="text-xs font-semibold text-[#B0B6C0] hover:text-[#F1EFEA] transition-colors px-2 py-1"
+                className="text-xs font-semibold text-[#B0B6C0] hover:text-[#F1EFEA] transition-colors px-3 py-2 min-h-[40px]"
               >
                 Clear All
               </button>
@@ -774,13 +859,13 @@ export default function AudioConverter() {
                 >
                   <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                     {item.status === "completed" ? (
-                      <Check className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} />
+                      <Check className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} aria-hidden="true" />
                     ) : item.status === "converting" ? (
-                      <Loader2 className="w-4 h-4 text-[#F59E0B] animate-spin shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} />
+                      <Loader2 className="w-4 h-4 text-[#F59E0B] animate-spin shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} aria-hidden="true" />
                     ) : item.status === "error" ? (
-                      <X className="w-4 h-4 text-[#EF4444] shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} />
+                      <X className="w-4 h-4 text-[#EF4444] shrink-0 mt-0.5 sm:mt-0" strokeWidth={2} aria-hidden="true" />
                     ) : (
-                      <SourceIcon className="w-4 h-4 text-[#B0B6C0] shrink-0 mt-0.5 sm:mt-0" strokeWidth={1.75} />
+                      <SourceIcon className="w-4 h-4 text-[#B0B6C0] shrink-0 mt-0.5 sm:mt-0" strokeWidth={1.75} aria-hidden="true" />
                     )}
 
                     <div className="min-w-0 flex-1">
@@ -824,7 +909,7 @@ export default function AudioConverter() {
                       <button
                         type="button"
                         onClick={() => setInspectedIndex(index)}
-                        className={`px-2.5 py-2 rounded-sm text-xs font-semibold border transition-colors min-h-[38px] ${
+                        className={`px-3 py-2 rounded-sm text-xs font-semibold border transition-colors min-h-[44px] sm:min-h-[40px] ${
                           inspectedIndex === index
                             ? "border-[#F59E0B] text-[#F59E0B] bg-[#0E1013]"
                             : "border-[#2B3038] text-[#B0B6C0] bg-[#0E1013] hover:text-[#F1EFEA]"
@@ -839,9 +924,9 @@ export default function AudioConverter() {
                         type="button"
                         onClick={() => convertSingleFile(index)}
                         disabled={converting}
-                        className="inline-flex items-center gap-1.5 border border-[#3D4450] bg-[#1D2127] hover:border-[#F59E0B] hover:text-[#F59E0B] text-[#F1EFEA] px-3.5 py-2 rounded-sm text-xs font-semibold transition-colors min-h-[38px] disabled:opacity-45"
+                        className="inline-flex items-center gap-1.5 border border-[#3D4450] bg-[#1D2127] hover:border-[#F59E0B] hover:text-[#F59E0B] text-[#F1EFEA] px-3.5 py-2 rounded-sm text-xs font-semibold transition-colors min-h-[44px] sm:min-h-[40px] disabled:opacity-45"
                       >
-                        <Zap className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        <Zap className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                         <span>{item.status === "error" ? "Retry" : "Convert"}</span>
                       </button>
                     )}
@@ -864,9 +949,9 @@ export default function AudioConverter() {
                       <button
                         type="button"
                         onClick={() => downloadFile(item)}
-                        className="inline-flex items-center gap-1.5 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] px-3.5 py-2 rounded-sm text-xs font-bold transition-colors min-h-[38px]"
+                        className="inline-flex items-center gap-1.5 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] px-3.5 py-2 rounded-sm text-xs font-bold transition-colors min-h-[44px] sm:min-h-[40px]"
                       >
-                        <Download className="w-3.5 h-3.5" strokeWidth={2} />
+                        <Download className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
                         <span>Download</span>
                       </button>
                     )}
@@ -875,9 +960,9 @@ export default function AudioConverter() {
                       type="button"
                       onClick={() => removeFile(index)}
                       aria-label={`Remove ${item.file.name}`}
-                      className="p-2 text-[#9CA3AF] hover:text-[#EF4444] transition-colors min-h-[38px] min-w-[38px] inline-flex items-center justify-center"
+                      className="p-2 text-[#9CA3AF] hover:text-[#EF4444] transition-colors min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] inline-flex items-center justify-center"
                     >
-                      <Trash2 className="w-4 h-4" strokeWidth={1.75} />
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </div>
                 </div>

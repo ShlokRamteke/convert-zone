@@ -1,7 +1,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { ToastProvider } from "@/components/ui/toast";
+import { Toaster } from "@/components/ui/toaster";
 
 const websiteUrl =
   process.env.WEBSITE_URL || "https://convert-zone.vercel.app";
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     template: "%s | ConvertZone",
   },
   description:
-    "100% Private, browser-based media conversion tool powered by WebAssembly. Convert MP4, WebM, WebP, AVIF, MP3, WAV with 4K Lanczos upscaling, WaveSurfer trimming, and zero server uploads.",
+    "100% Private, browser-based media conversion tool powered by WebAssembly. Convert MP4, WebM, WebP, PNG, JPG, MP3, WAV with 4K Lanczos upscaling, WaveSurfer trimming, and zero server uploads.",
   keywords: [
     "ConvertZone",
     "media converter",
@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     "waveform trimmer",
     "image converter",
     "webp converter",
-    "avif converter",
+    "image compression",
     "local conversion",
     "privacy first",
     "browser WASM converter",
@@ -97,6 +97,12 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen bg-[#16191D] text-[#F1EFEA] antialiased">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:bg-[#F59E0B] focus:text-[#111317] focus:font-bold focus:text-xs focus:px-4 focus:py-2.5 focus:rounded-sm"
+        >
+          Skip to main content
+        </a>
         {/* Google Analytics GA4 */}
         {gaId && (
           <>
@@ -136,11 +142,10 @@ export default function RootLayout({
           />
         )}
 
-        <ToastProvider>
-          <div className="min-h-screen">
-            {children}
-          </div>
-        </ToastProvider>
+        <div className="min-h-screen">
+          {children}
+        </div>
+        <Toaster />
       </body>
     </html>
   );

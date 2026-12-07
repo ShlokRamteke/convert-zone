@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useDropzone, type FileRejection } from "react-dropzone";
 import { useRouter } from "next/navigation";
-import ConvertZoneLogo from "@/components/ConvertZoneLogo";
+import Header from "@/components/Header";
+import Footer from "@/components/Footer";
+import { setPendingIntakeFiles, type StudioRoute } from "@/lib/intake-handoff";
 import {
   Video,
   ImageIcon,
@@ -22,6 +24,7 @@ type MediaKind = "video" | "image" | "audio" | "unknown";
 
 interface InspectedFile {
   id: string;
+  file: File;
   name: string;
   size: number;
   mime: string;
@@ -57,7 +60,7 @@ const STUDIO_CHANNELS: StudioChannel[] = [
     summary:
       "Batch convert and compress photos into WebP, PNG, JPG, and legacy formats with before/after local byte comparisons.",
     formats: ["WEBP", "PNG", "JPG", "GIF", "BMP", "TIFF"],
-    controls: "Convert-only, compress-only, or combined · Quality slider · Batch ZIP",
+    controls: "High / Balanced / Small presets · Quality slider · Live savings · Batch ZIP",
     ctaLabel: "Open Image Lab",
   },
   {
@@ -134,7 +137,7 @@ function detectKind(file: File): MediaKind {
   if (["mp4", "webm", "mov", "avi", "mkv", "mpeg", "mpg", "flv"].includes(ext)) {
     return "video";
   }
-  if (["png", "jpg", "jpeg", "webp", "avif", "gif", "bmp", "tiff", "tif"].includes(ext)) {
+  if (["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif"].includes(ext)) {
     return "image";
   }
   if (["mp3", "wav", "aac", "ogg", "flac", "m4a"].includes(ext)) {
@@ -206,11 +209,12 @@ export default function Home() {
     setIsInspecting(true);
 
     const inspected = await Promise.all(
-      acceptedFiles.slice(0, 6).map(async (file, index) => {
+      acceptedFiles.slice(0, 20).map(async (file, index) => {
         const kind = detectKind(file);
         const detail = await probeLocalMedia(file, kind);
         return {
           id: `${file.name}-${file.size}-${index}`,
+          file,
           name: file.name,
           size: file.size,
           mime: file.type || file.name.split(".").pop()?.toUpperCase() || "MEDIA",
@@ -241,9 +245,11 @@ export default function Home() {
   const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
     onDropAccepted,
     onDropRejected,
+    noKeyboard: true,
+    noClick: loadedFiles.length > 0,
     accept: {
-      "video/*": [".mp4", ".webm", ".mov", ".avi", ".mkv", ".mpeg", ".flv"],
-      "image/*": [".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".bmp", ".tiff"],
+      "video/*": [".mp4", ".webm", ".mov", ".avi", ".mkv", ".mpeg", ".mpg", ".flv"],
+      "image/*": [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff"],
       "audio/*": [".mp3", ".wav", ".aac", ".ogg", ".flac", ".m4a"],
     },
     multiple: true,
@@ -287,6 +293,46 @@ export default function Home() {
     };
   })();
 
+  const launchLoadedFilesInStudio = () => {
+    if (loadedFiles.length === 0 || resolvedRoute.href === "#studios") return;
+    setPendingIntakeFiles(
+      resolvedRoute.href as StudioRoute,
+      loadedFiles.map((item) => item.file)
+    );
+    router.push(resolvedRoute.href);
+  };
+
+  const STUDIO_TABS = [
+    { id: "all", label: "All Studios" },
+    { id: "video", label: "Video" },
+    { id: "image", label: "Image" },
+    { id: "audio", label: "Audio" },
+    { id: "batch", label: "Batch" },
+  ] as const;
+
+  const handleTabKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLButtonElement>
+  ) => {
+    let nextIndex = index;
+    if (e.key === "ArrowRight") {
+      nextIndex = (index + 1) % STUDIO_TABS.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIndex = (index - 1 + STUDIO_TABS.length) % STUDIO_TABS.length;
+    } else if (e.key === "Home") {
+      nextIndex = 0;
+    } else if (e.key === "End") {
+      nextIndex = STUDIO_TABS.length - 1;
+    } else {
+      return;
+    }
+    e.preventDefault();
+    const nextTab = STUDIO_TABS[nextIndex];
+    setActiveFilter(nextTab.id);
+    const nextEl = document.getElementById(`studio-tab-${nextTab.id}`);
+    nextEl?.focus();
+  };
+
   const totalLoadedBytes = loadedFiles.reduce((acc, item) => acc + item.size, 0);
 
   const visibleStudios =
@@ -296,85 +342,9 @@ export default function Home() {
 
   return (
     <div className="deck-surface min-h-screen flex flex-col">
-      {/* Top Broadcast Chassis Bar */}
-      <header className="sticky top-0 z-40 border-b border-[#2B3038] bg-[#16191D]/95 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <Link href="/" className="flex items-center gap-2.5 shrink-0">
-              <ConvertZoneLogo size={30} tone="bay" />
-              <span className="text-[#F1EFEA] font-bold text-base sm:text-lg tracking-tight">
-                ConvertZone
-              </span>
-            </Link>
+      <Header activeTab="home" tone="bay" />
 
-            {/* Mobile Hardware Tally */}
-            <div
-              className="sm:hidden deck-well-inset border border-[#2B3038] rounded-sm px-2.5 py-1 flex items-center gap-2 shrink-0"
-              aria-label="Zero bytes uploaded local execution status"
-            >
-              <span
-                className="w-2 h-2 rounded-full bg-[#10B981] deck-tally-led shrink-0"
-                aria-hidden="true"
-              />
-              <span className="deck-tabular text-[11px] font-medium text-[#F1EFEA] tracking-wide">
-                0 B TX · LOCAL
-              </span>
-            </div>
-          </div>
-
-          <nav
-            aria-label="Primary converter studios"
-            className="flex items-center justify-between sm:justify-center gap-1 sm:gap-2 text-xs sm:text-sm overflow-x-auto"
-          >
-            <Link
-              href="/video"
-              className="px-2.5 sm:px-3 py-2 rounded-sm text-[#B0B6C0] hover:text-[#F1EFEA] hover:bg-[#1D2127] transition-colors whitespace-nowrap"
-            >
-              Video
-            </Link>
-            <Link
-              href="/image"
-              className="px-2.5 sm:px-3 py-2 rounded-sm text-[#B0B6C0] hover:text-[#F1EFEA] hover:bg-[#1D2127] transition-colors whitespace-nowrap"
-            >
-              Image
-            </Link>
-            <Link
-              href="/audio"
-              className="px-2.5 sm:px-3 py-2 rounded-sm text-[#B0B6C0] hover:text-[#F1EFEA] hover:bg-[#1D2127] transition-colors whitespace-nowrap"
-            >
-              Audio
-            </Link>
-            <Link
-              href="/quick-convert"
-              className="px-2.5 sm:px-3 py-2 rounded-sm text-[#B0B6C0] hover:text-[#F1EFEA] hover:bg-[#1D2127] transition-colors whitespace-nowrap"
-            >
-              Batch
-            </Link>
-            <Link
-              href="/privacy"
-              className="px-2.5 sm:px-3 py-2 rounded-sm text-[#B0B6C0] hover:text-[#F1EFEA] hover:bg-[#1D2127] transition-colors whitespace-nowrap"
-            >
-              Privacy
-            </Link>
-          </nav>
-
-          {/* Desktop Live Hardware Tally */}
-          <div
-            className="hidden sm:flex deck-well-inset border border-[#2B3038] rounded-sm px-3 py-1.5 items-center gap-2.5 shrink-0"
-            aria-label="Zero bytes uploaded local execution status"
-          >
-            <span
-              className="w-2 h-2 rounded-full bg-[#10B981] deck-tally-led shrink-0"
-              aria-hidden="true"
-            />
-            <span className="deck-tabular text-xs font-medium text-[#F1EFEA] tracking-wide">
-              0 B TX · LOCAL RAM
-            </span>
-          </div>
-        </div>
-      </header>
-
-      <main className="flex-1">
+      <main id="main-content" className="flex-1">
         {/* First Viewport: Master-Control Transport Bay */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-12 sm:pt-8 sm:pb-14 lg:pt-10 lg:pb-16">
           <div className="deck-chassis-elevation border border-[#2B3038] rounded-sm overflow-hidden">
@@ -424,17 +394,17 @@ export default function Home() {
                       onClick={open}
                       className="inline-flex items-center justify-center gap-2.5 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] font-bold text-sm px-5 py-3 rounded-sm transition-colors min-h-[44px]"
                     >
-                      <Upload className="w-4 h-4" strokeWidth={2} />
+                      <Upload className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
                       <span>Load Media File</span>
                     </button>
                     {loadedFiles.length > 0 ? (
                       <button
                         type="button"
-                        onClick={() => router.push(resolvedRoute.href)}
+                        onClick={launchLoadedFilesInStudio}
                         className="inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] font-bold text-sm px-5 py-3 rounded-sm transition-colors min-h-[44px]"
                       >
                         <span>{resolvedRoute.label}</span>
-                        <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                        <ArrowRight className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
                       </button>
                     ) : (
                       <a
@@ -442,7 +412,7 @@ export default function Home() {
                         className="inline-flex items-center justify-center gap-2 border border-[#3D4450] bg-[#16191D] hover:border-[#F1EFEA] text-[#F1EFEA] font-semibold text-sm px-5 py-3 rounded-sm transition-colors min-h-[44px]"
                       >
                         <span>{resolvedRoute.label}</span>
-                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                       </a>
                     )}
                   </div>
@@ -458,28 +428,28 @@ export default function Home() {
                       href="/video"
                       className="group flex items-center gap-2 px-3 py-2 rounded-sm bg-[#16191D] border border-[#2B3038] hover:border-[#F59E0B] text-xs font-semibold text-[#F1EFEA] transition-colors min-h-[44px]"
                     >
-                      <Video className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} />
+                      <Video className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} aria-hidden="true" />
                       <span>Video</span>
                     </Link>
                     <Link
                       href="/image"
                       className="group flex items-center gap-2 px-3 py-2 rounded-sm bg-[#16191D] border border-[#2B3038] hover:border-[#F59E0B] text-xs font-semibold text-[#F1EFEA] transition-colors min-h-[44px]"
                     >
-                      <ImageIcon className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} />
+                      <ImageIcon className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} aria-hidden="true" />
                       <span>Image</span>
                     </Link>
                     <Link
                       href="/audio"
                       className="group flex items-center gap-2 px-3 py-2 rounded-sm bg-[#16191D] border border-[#2B3038] hover:border-[#F59E0B] text-xs font-semibold text-[#F1EFEA] transition-colors min-h-[44px]"
                     >
-                      <Music className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} />
+                      <Music className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} aria-hidden="true" />
                       <span>Audio</span>
                     </Link>
                     <Link
                       href="/quick-convert"
                       className="group flex items-center gap-2 px-3 py-2 rounded-sm bg-[#16191D] border border-[#2B3038] hover:border-[#F59E0B] text-xs font-semibold text-[#F1EFEA] transition-colors min-h-[44px]"
                     >
-                      <Layers className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} />
+                      <Layers className="w-4 h-4 text-[#B0B6C0] group-hover:text-[#F59E0B] shrink-0 transition-colors" strokeWidth={1.75} aria-hidden="true" />
                       <span>Batch</span>
                     </Link>
                   </div>
@@ -491,7 +461,9 @@ export default function Home() {
                 <div
                   {...getRootProps()}
                   aria-label="Local media file intake dropzone"
-                  className={`deck-well-inset relative rounded-sm border transition-colors p-5 sm:p-7 flex-1 min-h-[260px] flex flex-col justify-between cursor-pointer ${
+                  className={`deck-well-inset relative rounded-sm border transition-colors p-5 sm:p-7 flex-1 min-h-[260px] flex flex-col justify-between ${
+                    loadedFiles.length === 0 ? "cursor-pointer" : ""
+                  } ${
                     isDragActive
                       ? "border-[#F59E0B] bg-[#1D1912]"
                       : bayError
@@ -547,10 +519,10 @@ export default function Home() {
                   {/* Top Telemetry Bar inside Well */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-[#232830]">
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#B0B6C0]">
-                      <HardDrive className="w-3.5 h-3.5 text-[#B0B6C0]" strokeWidth={1.75} />
+                      <HardDrive className="w-3.5 h-3.5 text-[#B0B6C0]" strokeWidth={1.75} aria-hidden="true" />
                       <span>Local Intake Bay</span>
                     </div>
-                    <span className="text-xs text-[#9CA3AF]">
+                    <span className="text-xs text-[#9CA3AF]" aria-live="polite">
                       {isDragActive ? (
                         "Release to load in RAM"
                       ) : isInspecting ? (
@@ -567,9 +539,9 @@ export default function Home() {
 
                   {/* Center State: Idle vs Error vs Loaded Inspection */}
                   {bayError ? (
-                    <div className="py-6 flex flex-col items-start gap-3">
+                    <div role="alert" className="py-6 flex flex-col items-start gap-3">
                       <div className="flex items-center gap-2 text-[#FCA5A5] font-semibold text-sm">
-                        <AlertCircle className="w-4 h-4 shrink-0 text-[#EF4444]" strokeWidth={1.75} />
+                        <AlertCircle className="w-4 h-4 shrink-0 text-[#EF4444]" strokeWidth={1.75} aria-hidden="true" />
                         <span>Incompatible File Dropped</span>
                       </div>
                       <p className="text-sm text-[#E5E7EB] leading-relaxed max-w-[48ch]">
@@ -582,16 +554,13 @@ export default function Home() {
                           setBayError(null);
                           open();
                         }}
-                        className="mt-1 inline-flex items-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] font-semibold text-xs px-4 py-2.5 rounded-sm min-h-[40px]"
+                        className="mt-1 inline-flex items-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] font-semibold text-xs px-4 py-2.5 rounded-sm min-h-[44px]"
                       >
                         Choose Supported File
                       </button>
                     </div>
                   ) : loadedFiles.length > 0 ? (
-                    <div
-                      className="py-4 space-y-4"
-                      onClick={(e) => e.stopPropagation()}
-                    >
+                    <div className="py-4 space-y-4">
                       <div className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
                         {loadedFiles.map((item) => (
                           <div
@@ -620,17 +589,18 @@ export default function Home() {
 
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={resolvedRoute.href}
-                            className="inline-flex items-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] font-bold text-xs px-4 py-2.5 rounded-sm min-h-[40px]"
+                          <button
+                            type="button"
+                            onClick={launchLoadedFilesInStudio}
+                            className="inline-flex items-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#111317] font-bold text-xs px-4 py-2.5 rounded-sm min-h-[44px]"
                           >
                             <span>{resolvedRoute.label}</span>
-                            <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
-                          </Link>
+                            <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                          </button>
                           <button
                             type="button"
                             onClick={open}
-                            className="inline-flex items-center gap-1.5 border border-[#3D4450] bg-[#16191D] hover:border-[#F1EFEA] text-[#F1EFEA] text-xs font-semibold px-3.5 py-2.5 rounded-sm min-h-[40px]"
+                            className="inline-flex items-center gap-1.5 border border-[#3D4450] bg-[#16191D] hover:border-[#F1EFEA] text-[#F1EFEA] text-xs font-semibold px-3.5 py-2.5 rounded-sm min-h-[44px]"
                           >
                             Replace
                           </button>
@@ -642,9 +612,9 @@ export default function Home() {
                             setLoadedFiles([]);
                             setBayError(null);
                           }}
-                          className="inline-flex items-center gap-1 text-xs text-[#B0B6C0] hover:text-[#F1EFEA] px-2.5 py-2 rounded-sm min-h-[40px]"
+                          className="inline-flex items-center gap-1 text-xs text-[#B0B6C0] hover:text-[#F1EFEA] px-3 py-2 rounded-sm min-h-[44px]"
                         >
-                          <X className="w-3.5 h-3.5" strokeWidth={1.75} />
+                          <X className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
                           <span>Clear Bay</span>
                         </button>
                       </div>
@@ -653,6 +623,7 @@ export default function Home() {
                     <div className="py-6 flex flex-col items-center justify-center text-center">
                       <div className="w-11 h-11 rounded-sm border border-[#363D49] bg-[#16191D] flex items-center justify-center mb-3.5">
                         <Upload
+                          aria-hidden="true"
                           className={`w-5 h-5 ${
                             isDragActive ? "text-[#F59E0B]" : "text-[#F1EFEA]"
                           }`}
@@ -665,7 +636,7 @@ export default function Home() {
                           : "Drop media files or click to browse"}
                       </p>
                       <p className="text-sm text-[#B0B6C0] max-w-[38ch]">
-                        Reads metadata right inside browser memory and points you to the matching converter.
+                        Reads metadata right inside browser memory and hands off directly to the matching studio.
                       </p>
                     </div>
                   )}
@@ -690,7 +661,7 @@ export default function Home() {
                 {/* Preset Readiness Strip */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#B0B6C0] px-1">
                   <div className="flex items-center gap-2">
-                    <Sliders className="w-3.5 h-3.5 text-[#B0B6C0] shrink-0" strokeWidth={1.75} />
+                    <Sliders className="w-3.5 h-3.5 text-[#B0B6C0] shrink-0" strokeWidth={1.75} aria-hidden="true" />
                     <span>
                       WhatsApp &amp; Twitter presets · 4K Lanczos · WaveSurfer trimmer
                     </span>
@@ -727,22 +698,18 @@ export default function Home() {
                 aria-label="Filter studios by media type"
                 className="inline-flex flex-wrap bg-[#0E1013] border border-[#2B3038] rounded-sm p-1 gap-1 self-start"
               >
-                {(
-                  [
-                    { id: "all", label: "All Studios" },
-                    { id: "video", label: "Video" },
-                    { id: "image", label: "Image" },
-                    { id: "audio", label: "Audio" },
-                    { id: "batch", label: "Batch" },
-                  ] as const
-                ).map((tab) => (
+                {STUDIO_TABS.map((tab, idx) => (
                   <button
                     key={tab.id}
+                    id={`studio-tab-${tab.id}`}
                     type="button"
                     role="tab"
                     aria-selected={activeFilter === tab.id}
+                    aria-controls="studios-panel"
+                    tabIndex={activeFilter === tab.id ? 0 : -1}
                     onClick={() => setActiveFilter(tab.id)}
-                    className={`px-3.5 py-2 text-xs font-semibold rounded-sm transition-colors min-h-[36px] ${
+                    onKeyDown={(e) => handleTabKeyDown(idx, e)}
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-sm transition-colors min-h-[40px] sm:min-h-[36px] ${
                       activeFilter === tab.id
                         ? "bg-[#F59E0B] text-[#111317]"
                         : "text-[#B0B6C0] hover:text-[#F1EFEA]"
@@ -755,7 +722,12 @@ export default function Home() {
             </div>
 
             {/* Unified Patchbay Rack */}
-            <div className="border border-[#2B3038] bg-[#16191D] rounded-sm divide-y divide-[#2B3038]">
+            <div
+              id="studios-panel"
+              role="tabpanel"
+              aria-labelledby={`studio-tab-${activeFilter}`}
+              className="border border-[#2B3038] bg-[#16191D] rounded-sm divide-y divide-[#2B3038]"
+            >
               {visibleStudios.map((studio) => {
                 const StudioIcon =
                   studio.id === "video"
@@ -772,7 +744,7 @@ export default function Home() {
                   >
                     <div className="lg:col-span-4">
                       <h3 className="text-xl font-bold text-[#F1EFEA] mb-2 flex items-center gap-2.5">
-                        <StudioIcon className="w-4 h-4 text-[#B0B6C0] shrink-0" strokeWidth={1.75} />
+                        <StudioIcon className="w-4 h-4 text-[#B0B6C0] shrink-0" strokeWidth={1.75} aria-hidden="true" />
                         <span>{studio.name}</span>
                       </h3>
                       <p className="text-sm text-[#B0B6C0] leading-relaxed">
@@ -800,7 +772,7 @@ export default function Home() {
                         className="inline-flex items-center justify-center gap-2 border border-[#3D4450] bg-[#1D2127] hover:border-[#F59E0B] hover:text-[#F59E0B] text-[#F1EFEA] font-semibold text-sm px-4 py-3 rounded-sm transition-colors min-h-[44px] w-full sm:w-auto"
                       >
                         <span>{studio.ctaLabel}</span>
-                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                       </Link>
                     </div>
                   </div>
@@ -826,10 +798,10 @@ export default function Home() {
               </p>
               <Link
                 href="/privacy"
-                className="inline-flex items-center gap-2 text-sm font-semibold text-[#F59E0B] hover:text-[#FBBF24] transition-colors py-2"
+                className="inline-flex items-center gap-2 text-sm font-semibold text-[#F59E0B] hover:text-[#FBBF24] transition-colors py-2 min-h-[44px]"
               >
                 <span>Read the Privacy Architecture</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </div>
 
@@ -855,48 +827,7 @@ export default function Home() {
         </section>
       </main>
 
-      {/* Chassis Footer */}
-      <footer className="border-t border-[#2B3038] bg-[#121519] py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-          <div className="flex items-center gap-3">
-            <ConvertZoneLogo size={30} tone="bay" />
-            <div>
-              <div className="text-sm font-bold text-[#F1EFEA]">ConvertZone</div>
-              <div className="text-xs text-[#9CA3AF]">
-                Your files. Your device. Your privacy.
-              </div>
-            </div>
-          </div>
-
-          <nav
-            aria-label="Footer navigation"
-            className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[#B0B6C0]"
-          >
-            <Link href="/video" className="hover:text-[#F1EFEA] transition-colors py-1">
-              Video
-            </Link>
-            <Link href="/image" className="hover:text-[#F1EFEA] transition-colors py-1">
-              Image
-            </Link>
-            <Link href="/audio" className="hover:text-[#F1EFEA] transition-colors py-1">
-              Audio
-            </Link>
-            <Link href="/quick-convert" className="hover:text-[#F1EFEA] transition-colors py-1">
-              Quick Convert
-            </Link>
-            <Link href="/privacy" className="hover:text-[#F1EFEA] transition-colors py-1">
-              Privacy Policy
-            </Link>
-            <Link href="/terms" className="hover:text-[#F1EFEA] transition-colors py-1">
-              Terms of Service
-            </Link>
-          </nav>
-
-          <p className="text-xs text-[#9CA3AF]">
-            © {new Date().getFullYear()} ConvertZone
-          </p>
-        </div>
-      </footer>
+      <Footer tone="bay" noTopMargin />
     </div>
   );
 }

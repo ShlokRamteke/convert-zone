@@ -3,7 +3,7 @@ import LegalDocumentShell, {
 } from "@/components/LegalDocumentShell";
 
 export const metadata = {
-  title: "Privacy Policy - ConvertZone (2026)",
+  title: "Privacy Policy",
   description:
     "ConvertZone Privacy Policy. 100% local browser execution, zero server uploads, Microsoft Clarity & Google Analytics awareness.",
 };
@@ -81,10 +81,26 @@ export default function PrivacyPage() {
       </section>
 
       <section id="contact" className="py-8 space-y-3 scroll-mt-24">
-        <h2 className="text-xl font-bold text-[#F1EFEA]">Contact Us</h2>
+        <h2 className="text-xl font-bold text-[#F1EFEA]">Data Rights &amp; Questions</h2>
         <p className="text-base text-[#D1D5DB] leading-[1.7]">
-          If you have questions about our privacy policy or data handling
-          practices, please contact our support team.
+          Because ConvertZone operates without user accounts or server-side
+          media storage, no personal files or conversion histories are stored on
+          our servers—closing or refreshing your browser tab clears all media
+          from memory immediately. You can also review our{" "}
+          <a
+            href="/terms"
+            className="text-[#F59E0B] hover:text-[#FBBF24] underline underline-offset-4"
+          >
+            Terms of Service
+          </a>{" "}
+          or return to the{" "}
+          <a
+            href="/"
+            className="text-[#F59E0B] hover:text-[#FBBF24] underline underline-offset-4"
+          >
+            Transport Bay
+          </a>
+          .
         </p>
       </section>
     </LegalDocumentShell>

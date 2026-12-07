@@ -3,9 +3,9 @@ import LegalDocumentShell, {
 } from "@/components/LegalDocumentShell";
 
 export const metadata = {
-  title: "Terms of Service - ConvertZone (2026)",
+  title: "Terms of Service",
   description:
-    "ConvertZone Terms of Service. Learn about client-side WebAssembly media conversion, usage guidelines, and service terms for 2026.",
+    "ConvertZone Terms of Service. Learn about client-side WebAssembly media conversion, usage guidelines, and local-only execution terms.",
 };
 
 const TERMS_SECTIONS: LegalSectionItem[] = [
@@ -97,11 +97,25 @@ export default function TermsPage() {
 
       <section id="contact" className="py-8 space-y-3 scroll-mt-24">
         <h2 className="text-xl font-bold text-[#F1EFEA]">
-          Contact Information
+          Privacy &amp; Service Reference
         </h2>
         <p className="text-base text-[#D1D5DB] leading-[1.7]">
-          If you have questions regarding these terms, please contact us through
-          our official support channels.
+          ConvertZone is provided free of charge with no sign-in or server-side
+          media storage. Review our{" "}
+          <a
+            href="/privacy"
+            className="text-[#F59E0B] hover:text-[#FBBF24] underline underline-offset-4"
+          >
+            Privacy Policy
+          </a>{" "}
+          for details on local RAM processing, or return to the{" "}
+          <a
+            href="/"
+            className="text-[#F59E0B] hover:text-[#FBBF24] underline underline-offset-4"
+          >
+            Transport Bay
+          </a>{" "}
+          to launch a studio.
         </p>
       </section>
     </LegalDocumentShell>

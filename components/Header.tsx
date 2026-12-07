@@ -5,11 +5,11 @@ import ConvertZoneLogo from "@/components/ConvertZoneLogo";
 import { Lock, HelpCircle } from "lucide-react";
 
 interface HeaderProps {
-  activeTab: "image" | "video" | "audio" | "batch";
+  activeTab?: "home" | "image" | "video" | "audio" | "batch" | "privacy" | "terms";
   tone?: "default" | "bay";
 }
 
-export default function Header({ activeTab, tone = "default" }: HeaderProps) {
+export default function Header({ activeTab = "home", tone = "default" }: HeaderProps) {
   if (tone === "bay") {
     const links = [
       { id: "video", href: "/video", label: "Video" },
@@ -21,9 +21,13 @@ export default function Header({ activeTab, tone = "default" }: HeaderProps) {
 
     return (
       <header className="sticky top-0 z-40 border-b border-[#2B3038] bg-[#16191D]/95 backdrop-blur-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
           <div className="flex items-center justify-between gap-3">
-            <Link href="/" className="flex items-center gap-2.5 shrink-0">
+            <Link
+              href="/"
+              aria-current={activeTab === "home" ? "page" : undefined}
+              className="flex items-center gap-2.5 shrink-0 min-h-[44px] sm:min-h-0"
+            >
               <ConvertZoneLogo size={30} tone="bay" />
               <span className="text-[#F1EFEA] font-bold text-base sm:text-lg tracking-tight">
                 ConvertZone
@@ -55,7 +59,7 @@ export default function Header({ activeTab, tone = "default" }: HeaderProps) {
                   key={item.id}
                   href={item.href}
                   aria-current={isActive ? "page" : undefined}
-                  className={`px-2.5 sm:px-3 py-2 rounded-sm transition-colors whitespace-nowrap ${
+                  className={`px-2.5 sm:px-3 py-2 rounded-sm transition-colors whitespace-nowrap min-h-[40px] sm:min-h-[36px] inline-flex items-center ${
                     isActive
                       ? "bg-[#F59E0B] text-[#111317] font-bold"
                       : "text-[#B0B6C0] hover:text-[#F1EFEA] hover:bg-[#1D2127]"

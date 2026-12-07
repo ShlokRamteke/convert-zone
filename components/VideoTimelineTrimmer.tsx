@@ -242,6 +242,33 @@ export default function VideoTimelineTrimmer({
     onTrimChange(formatTimeHHMMSS(nextStart), formatTimeHHMMSS(nextEnd));
   };
 
+  const handlePlayheadKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isInteractive) return;
+    const step = e.shiftKey ? 5 : 1;
+    let nextTime = currentTime;
+
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      nextTime = Math.max(0, currentTime - step);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      nextTime = Math.min(duration, currentTime + step);
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      nextTime = 0;
+    } else if (e.key === "End") {
+      e.preventDefault();
+      nextTime = duration;
+    } else {
+      return;
+    }
+
+    setCurrentTime(nextTime);
+    if (videoRef.current) {
+      videoRef.current.currentTime = nextTime;
+    }
+  };
+
   const handleReset = () => {
     if (!isInteractive) return;
     setStartSec(0);
@@ -280,7 +307,7 @@ export default function VideoTimelineTrimmer({
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2B3038] pb-3.5">
         <div className="flex items-center gap-2.5">
-          <Scissors className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+          <Scissors className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} aria-hidden="true" />
           <h2 className="text-base font-bold text-[#F1EFEA]">
             Video Timeline Trimmer
           </h2>
@@ -292,7 +319,7 @@ export default function VideoTimelineTrimmer({
             disabled={!isInteractive}
             onClick={() => onToggleTrim(!trimEnabled)}
             aria-pressed={trimEnabled}
-            className={`px-2.5 py-1.5 text-xs font-semibold rounded-sm border transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`px-2.5 py-1.5 text-xs font-semibold rounded-sm border transition-colors min-h-[40px] sm:min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed ${
               trimEnabled && isInteractive
                 ? "bg-[#F59E0B] text-[#111317] border-[#F59E0B]"
                 : "bg-[#16191D] text-[#B0B6C0] border-[#2B3038] hover:border-[#525A66]"
@@ -306,9 +333,9 @@ export default function VideoTimelineTrimmer({
             disabled={!isInteractive}
             onClick={setInPointToPlayhead}
             title="Set Start Point at Playhead"
-            className="inline-flex items-center gap-1.5 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] sm:min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Set Start [</span>
           </button>
 
@@ -317,9 +344,9 @@ export default function VideoTimelineTrimmer({
             disabled={!isInteractive}
             onClick={setOutPointToPlayhead}
             title="Set End Point at Playhead"
-            className="inline-flex items-center gap-1.5 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1.5 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] sm:min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Flag className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <Flag className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
             <span>Set End ]</span>
           </button>
 
@@ -327,7 +354,7 @@ export default function VideoTimelineTrimmer({
             type="button"
             disabled={!isInteractive}
             onClick={() => handlePreset(15)}
-            className="bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
+            className="bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] sm:min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             First 15s
           </button>
@@ -336,7 +363,7 @@ export default function VideoTimelineTrimmer({
             type="button"
             disabled={!isInteractive}
             onClick={() => handlePreset(30)}
-            className="bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
+            className="bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] sm:min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             First 30s
           </button>
@@ -345,9 +372,9 @@ export default function VideoTimelineTrimmer({
             type="button"
             disabled={!isInteractive}
             onClick={handleReset}
-            className="inline-flex items-center gap-1 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
+            className="inline-flex items-center gap-1 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] sm:min-h-[36px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <RotateCcw className="w-3 h-3" strokeWidth={1.75} />
+            <RotateCcw className="w-3 h-3" strokeWidth={1.75} aria-hidden="true" />
             <span>Full</span>
           </button>
         </div>
@@ -416,7 +443,7 @@ export default function VideoTimelineTrimmer({
               style={{ width: `${100 - endPct}%` }}
             />
 
-            {/* Left Trim Handle */}
+            {/* Left Trim Handle (24px WCAG target hit zone with centered 14px bar) */}
             <div
               role="slider"
               aria-label="Trim start handle"
@@ -429,13 +456,15 @@ export default function VideoTimelineTrimmer({
                 e.stopPropagation();
                 setDraggingHandle("start");
               }}
-              className="absolute top-0 bottom-0 w-3.5 bg-[#F59E0B] hover:bg-[#FBBF24] cursor-ew-resize flex items-center justify-center z-20 transition-colors touch-none"
-              style={{ left: `calc(${startPct}% - 2px)` }}
+              className="group absolute top-0 bottom-0 w-6 cursor-ew-resize flex items-center justify-center z-20 touch-none"
+              style={{ left: `calc(${startPct}% - 12px)` }}
             >
-              <div className="w-0.5 h-5 bg-[#111317]" />
+              <div className="w-3.5 h-full bg-[#F59E0B] group-hover:bg-[#FBBF24] flex items-center justify-center transition-colors">
+                <div className="w-0.5 h-5 bg-[#111317]" />
+              </div>
             </div>
 
-            {/* Right Trim Handle */}
+            {/* Right Trim Handle (24px WCAG target hit zone with centered 14px bar) */}
             <div
               role="slider"
               aria-label="Trim end handle"
@@ -448,22 +477,33 @@ export default function VideoTimelineTrimmer({
                 e.stopPropagation();
                 setDraggingHandle("end");
               }}
-              className="absolute top-0 bottom-0 w-3.5 bg-[#F59E0B] hover:bg-[#FBBF24] cursor-ew-resize flex items-center justify-center z-20 transition-colors touch-none"
+              className="group absolute top-0 bottom-0 w-6 cursor-ew-resize flex items-center justify-center z-20 touch-none"
               style={{ left: `calc(${endPct}% - 12px)` }}
             >
-              <div className="w-0.5 h-5 bg-[#111317]" />
+              <div className="w-3.5 h-full bg-[#F59E0B] group-hover:bg-[#FBBF24] flex items-center justify-center transition-colors">
+                <div className="w-0.5 h-5 bg-[#111317]" />
+              </div>
             </div>
 
             {/* Playhead Scrubber */}
             <div
+              role="slider"
+              aria-label="Playhead scrubber"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration)}
+              aria-valuenow={Math.round(currentTime)}
+              tabIndex={isInteractive ? 0 : -1}
+              onKeyDown={handlePlayheadKeyDown}
               onPointerDown={(e) => {
                 e.stopPropagation();
                 setDraggingHandle("playhead");
               }}
-              className="absolute top-0 bottom-0 w-0.5 bg-[#EF4444] z-30 cursor-ew-resize touch-none"
+              className="absolute top-0 bottom-0 w-4 -ml-2 flex justify-center z-30 cursor-ew-resize touch-none"
               style={{ left: `${playheadPct}%` }}
             >
-              <div className="w-2.5 h-2.5 bg-[#EF4444] -ml-1 -mt-1 rotate-45 border border-[#F1EFEA]" />
+              <div className="relative w-0.5 h-full bg-[#EF4444]">
+                <div className="w-2.5 h-2.5 bg-[#EF4444] -ml-1 -mt-1 rotate-45 border border-[#F1EFEA]" />
+              </div>
             </div>
           </>
         )}
@@ -475,16 +515,16 @@ export default function VideoTimelineTrimmer({
           type="button"
           onClick={togglePreview}
           disabled={!isInteractive}
-          className="inline-flex items-center justify-center gap-2 border border-[#3D4450] bg-[#16191D] hover:border-[#F59E0B] text-[#F1EFEA] px-4 py-2.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] disabled:opacity-40 disabled:cursor-not-allowed"
+          className="inline-flex items-center justify-center gap-2 border border-[#3D4450] bg-[#16191D] hover:border-[#F59E0B] text-[#F1EFEA] px-4 py-2.5 rounded-sm text-xs font-semibold transition-colors min-h-[44px] sm:min-h-[40px] disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {isPlaying ? (
             <>
-              <Pause className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} />
+              <Pause className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} aria-hidden="true" />
               <span>Pause Preview</span>
             </>
           ) : (
             <>
-              <Play className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} />
+              <Play className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} aria-hidden="true" />
               <span>{trimEnabled ? "Play Trimmed Segment" : "Play Full Video"}</span>
             </>
           )}
