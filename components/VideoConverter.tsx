@@ -1,38 +1,52 @@
 "use client";
 
 import { useCallback, useState, useRef, useEffect } from "react";
-import { useDropzone } from "react-dropzone";
+import { useDropzone, type FileRejection } from "react-dropzone";
 import { convertFile, formatFileSize, RESOLUTION_PRESETS } from "@/lib/ffmpeg-utils";
 import VideoTimelineTrimmer from "./VideoTimelineTrimmer";
 import {
-  Play,
   FileVideo,
-  Settings,
-  ChevronDown,
-  ChevronUp,
   Upload,
   Volume2,
   VolumeX,
-  Scissors,
+  Sliders,
+  AlertCircle,
+  Loader2,
+  Zap,
+  Check,
+  X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-const VIDEO_FORMATS = ["mp4", "webm", "gif"];
+const VIDEO_FORMATS = ["mp4", "webm", "mov", "gif", "avi", "mkv"];
 
 const RESOLUTIONS = [
-  { value: "original", label: "Original" },
-  { value: "4k", label: "4K UHD (3840x2160)" },
+  { value: "original", label: "Original Resolution" },
+  { value: "4k", label: "4K UHD (3840×2160 · Lanczos)" },
   { value: "1080p", label: "1080p (Full HD)" },
   { value: "720p", label: "720p (HD)" },
   { value: "480p", label: "480p (SD)" },
-  { value: "360p", label: "360p (Low)" },
+  { value: "360p", label: "360p (Compact)" },
 ];
 
 const FPS_OPTIONS = [
-  { value: 0, label: "Original" },
-  { value: 24, label: "24 fps" },
-  { value: 30, label: "30 fps" },
-  { value: 60, label: "60 fps" },
+  { value: 0, label: "Original FPS" },
+  { value: 24, label: "24 fps (Cinema)" },
+  { value: 30, label: "30 fps (Standard)" },
+  { value: 60, label: "60 fps (Smooth)" },
+];
+
+type PresetId = "custom" | "whatsapp" | "twitter" | "4k";
+
+const PLATFORM_PRESETS: {
+  id: PresetId;
+  label: string;
+  hint: string;
+}[] = [
+  { id: "custom", label: "Custom", hint: "Manual settings" },
+  { id: "whatsapp", label: "WhatsApp", hint: "MP4 · 720p · Compact" },
+  { id: "twitter", label: "Twitter / X", hint: "MP4 · 1080p · 30fps" },
+  { id: "4k", label: "4K Lanczos", hint: "MP4 · 3840×2160" },
 ];
 
 function formatTime(seconds: number): string {
@@ -57,13 +71,11 @@ function parseTimeToSeconds(timeString: string): number {
  */
 async function parseMp4Fps(file: File): Promise<number | null> {
   try {
-    // Read the first 1MB of the file (usually contains headers)
     const headerSize = Math.min(file.size, 1024 * 1024);
     const buffer = await file.slice(0, headerSize).arrayBuffer();
     const view = new DataView(buffer);
     const bytes = new Uint8Array(buffer);
 
-    // Helper to find box offset by ASCII name
     const findBox = (name: string, start = 0): number => {
       const nameBytes = new TextEncoder().encode(name);
       for (let i = start; i < bytes.length - 8; i++) {
@@ -82,7 +94,6 @@ async function parseMp4Fps(file: File): Promise<number | null> {
       return -1;
     };
 
-    // Find mdhd to get timescale
     const mdhdOffset = findBox("mdhd");
     if (mdhdOffset === -1) return null;
 
@@ -94,7 +105,6 @@ async function parseMp4Fps(file: File): Promise<number | null> {
       timescale = view.getUint32(mdhdOffset + 28);
     }
 
-    // Find stts to get sample delta
     const sttsOffset = findBox("stts");
     if (sttsOffset === -1) return null;
 
@@ -119,17 +129,22 @@ export default function VideoConverter() {
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState(0);
   const [converting, setConverting] = useState(false);
-  const [hasConverted, setHasConverted] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [convertedResult, setConvertedResult] = useState<{
+    filename: string;
+    size: number;
+  } | null>(null);
+  const [activePreset, setActivePreset] = useState<PresetId>("custom");
   const [targetFormat, setTargetFormat] = useState("mp4");
   const [resolution, setResolution] = useState("original");
-  const [quality, setQuality] = useState(50);
+  const [quality, setQuality] = useState(55);
   const [fps, setFps] = useState(0);
   const [removeAudio, setRemoveAudio] = useState(false);
   const [trimEnabled, setTrimEnabled] = useState(false);
   const [startTime, setStartTime] = useState("00:00:00");
-  const [endTime, setEndTime] = useState("00:00:30");
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [endTime, setEndTime] = useState("00:00:00");
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
+  const [intakeError, setIntakeError] = useState<string | null>(null);
+  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [videoMetadata, setVideoMetadata] = useState<{
     width?: number;
     height?: number;
@@ -138,7 +153,6 @@ export default function VideoConverter() {
   }>({});
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -149,88 +163,127 @@ export default function VideoConverter() {
     };
   }, [videoUrl]);
 
-  useEffect(() => {
-    if (videoMetadata.duration) {
-      const maxDuration = formatTime(videoMetadata.duration);
-      if (endTime > maxDuration) {
-        setEndTime(maxDuration);
-      }
+  const applyPreset = (presetId: PresetId) => {
+    setActivePreset(presetId);
+    if (convertedResult) {
+      setConvertedResult(null);
+      setSettingsNotice("Preset updated—click Convert Video to encode.");
     }
-  }, [videoMetadata.duration, endTime]);
-
-  const onDrop = useCallback((acceptedFiles: File[]) => {
-    if (acceptedFiles.length > 0) {
-      const selectedFile = acceptedFiles[0];
-      setFile(selectedFile);
-      
-      // Reset metadata and settings for new file
-      setVideoMetadata({});
-      setTrimEnabled(false);
-      setStartTime("00:00:00");
-      setEndTime("00:00:30");
-      
-      const url = URL.createObjectURL(selectedFile);
-      setVideoUrl(url);
-
-      // Load video metadata
-      const video = document.createElement("video");
-      video.preload = "metadata";
-      video.src = url;
-      
-      video.onloadedmetadata = async () => {
-        const duration = Math.floor(video.duration);
-        const parsedFps = await parseMp4Fps(selectedFile);
-        setVideoMetadata({
-          width: video.videoWidth,
-          height: video.videoHeight,
-          fps: parsedFps || 30,
-          duration: duration,
-        });
-        // Set default end time to 30 seconds or video duration, whichever is smaller
-        const defaultEnd = Math.min(30, duration);
-        setEndTime(formatTime(defaultEnd));
-      };
-
-      video.onerror = () => {
-        // Clear metadata to avoid displaying stale data from previous files
-        setVideoMetadata({});
-        toast({
-          title: "Preview Unavailable",
-          description: "This browser cannot preview this video format natively (such as WebM or MKV on some browsers), but you can still proceed to convert it.",
-        });
-      };
+    if (presetId === "whatsapp") {
+      setTargetFormat("mp4");
+      setResolution("720p");
+      setQuality(35);
+      setFps(30);
+      setRemoveAudio(false);
+    } else if (presetId === "twitter") {
+      setTargetFormat("mp4");
+      setResolution("1080p");
+      setQuality(55);
+      setFps(30);
+      setRemoveAudio(false);
+    } else if (presetId === "4k") {
+      setTargetFormat("mp4");
+      setResolution("4k");
+      setQuality(75);
+      setFps(0);
     }
-  }, [toast]);
-
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    accept: { "video/*": [] },
-    maxFiles: 1,
-    noClick: true,
-  });
-
-  const handleFileSelect = () => {
-    fileInputRef.current?.click();
   };
 
+  const handleManualSettingChange = (action: () => void, label: string) => {
+    setActivePreset("custom");
+    if (convertedResult) {
+      setConvertedResult(null);
+      setSettingsNotice(`${label} updated—click Convert Video to re-encode.`);
+    }
+    action();
+  };
+
+  const onDropAccepted = useCallback((acceptedFiles: File[]) => {
+    if (acceptedFiles.length === 0) return;
+    const selectedFile = acceptedFiles[0];
+    setIntakeError(null);
+    setSettingsNotice(null);
+    setConvertedResult(null);
+    setPreviewUnavailable(false);
+    setFile(selectedFile);
+    setVideoMetadata({});
+    setTrimEnabled(false);
+    setStartTime("00:00:00");
+    setEndTime("00:00:00");
+
+    const url = URL.createObjectURL(selectedFile);
+    setVideoUrl(url);
+
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    probe.src = url;
+
+    probe.onloadedmetadata = async () => {
+      const duration = Math.floor(probe.duration);
+      const parsedFps = await parseMp4Fps(selectedFile);
+      setVideoMetadata({
+        width: probe.videoWidth,
+        height: probe.videoHeight,
+        fps: parsedFps || 30,
+        duration,
+      });
+      setEndTime(formatTime(duration));
+    };
+
+    probe.onerror = () => {
+      setVideoMetadata({});
+      setPreviewUnavailable(true);
+    };
+  }, []);
+
+  const onDropRejected = useCallback((rejections: FileRejection[]) => {
+    const first = rejections[0];
+    const name = first?.file?.name || "Selected file";
+    const reason = first?.errors?.[0]?.message || "Unsupported format";
+    setIntakeError(
+      `Could not load "${name}": ${reason}. Load MP4, MOV, WebM, AVI, MKV, MPEG, or FLV video files.`
+    );
+  }, []);
+
+  const clearVideo = () => {
+    setFile(null);
+    setVideoMetadata({});
+    setPreviewUnavailable(false);
+    setTrimEnabled(false);
+    setConvertedResult(null);
+    setSettingsNotice(null);
+    setIntakeError(null);
+    if (videoUrl) {
+      URL.revokeObjectURL(videoUrl);
+      setVideoUrl(null);
+    }
+  };
+
+  const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
+    onDropAccepted,
+    onDropRejected,
+    accept: {
+      "video/*": [".mp4", ".mov", ".webm", ".avi", ".mkv", ".mpeg", ".mpg", ".flv"],
+    },
+    maxFiles: 1,
+  });
+
   const convert = async () => {
-    if (!file) return;
+    if (!file || converting) return;
+    setSettingsNotice(null);
 
     try {
       setConverting(true);
       setProgress(0);
 
-      // Build resolution options
       const resolutionOptions =
         resolution === "original"
           ? {}
           : {
-              resolution:
-                resolution as keyof typeof RESOLUTION_PRESETS,
+              resolution: resolution as keyof typeof RESOLUTION_PRESETS,
             };
 
-      // Build conversion options
-      const conversionOptions: any = {
+      const conversionOptions: Record<string, unknown> = {
         quality,
         preset: "ultrafast",
         ...resolutionOptions,
@@ -239,22 +292,19 @@ export default function VideoConverter() {
         },
       };
 
-      // Add frame rate if not original
       if (fps > 0) {
         conversionOptions.fps = fps;
       }
 
-      // Add audio removal
       if (removeAudio) {
         conversionOptions.removeAudio = true;
       }
 
-      // Add trimming
       if (trimEnabled) {
         const startSeconds = parseTimeToSeconds(startTime);
         const endSeconds = parseTimeToSeconds(endTime);
         const duration = endSeconds - startSeconds;
-        
+
         if (duration > 0) {
           conversionOptions.startTime = startTime;
           conversionOptions.duration = formatTime(duration);
@@ -263,7 +313,6 @@ export default function VideoConverter() {
 
       const result = await convertFile(file, targetFormat, conversionOptions);
 
-      // Auto-download
       const url = URL.createObjectURL(result.blob);
       const a = document.createElement("a");
       a.href = url;
@@ -271,16 +320,21 @@ export default function VideoConverter() {
       a.click();
       URL.revokeObjectURL(url);
 
-      toast({
-        title: "Success!",
-        description: "Your video has been converted successfully.",
+      setConvertedResult({
+        filename: result.filename,
+        size: result.convertedSize,
       });
-      setHasConverted(true);
+
+      toast({
+        title: "Video converted locally",
+        description: `${result.filename} saved directly to your device (0 bytes uploaded).`,
+      });
     } catch (error: any) {
       console.error("Error during conversion:", error);
       toast({
-        title: "Error during conversion",
-        description: error?.message || String(error) || "Failed to convert video. Please try again.",
+        title: "Conversion error",
+        description:
+          error?.message || String(error) || "Failed to convert video. Please try another format or preset.",
         variant: "destructive",
       });
     } finally {
@@ -290,326 +344,476 @@ export default function VideoConverter() {
   };
 
   const getQualityLabel = () => {
-    if (quality <= 30) return "Small Size";
-    if (quality <= 60) return "Medium (Balanced)";
-    return "High Quality ↑";
-  };
-
-  const handleSettingChange = (action: () => void) => {
-    if (hasConverted) {
-      const confirm = window.confirm("Changing settings will clear your currently converted video state. Are you sure you want to proceed?");
-      if (!confirm) return;
-      setHasConverted(false);
-    }
-    action();
-  };
-
-  const handleStartTimeChange = (value: string) => {
-    setStartTime(value);
-    const startSeconds = parseTimeToSeconds(value);
-    const endSeconds = parseTimeToSeconds(endTime);
-    if (startSeconds >= endSeconds && videoMetadata.duration) {
-      const newEnd = Math.min(startSeconds + 30, videoMetadata.duration);
-      setEndTime(formatTime(newEnd));
-    }
-  };
-
-  const handleEndTimeChange = (value: string) => {
-    const startSeconds = parseTimeToSeconds(startTime);
-    const endSeconds = parseTimeToSeconds(value);
-    if (endSeconds <= startSeconds) {
-      toast({
-        title: "Invalid time range",
-        description: "End time must be after start time.",
-        variant: "destructive",
-      });
-      return;
-    }
-    setEndTime(value);
+    if (quality <= 30) return "Compact Size";
+    if (quality <= 65) return "Balanced";
+    return "High Quality";
   };
 
   return (
-    <div {...getRootProps()} className="max-w-7xl mx-auto">
-      <input {...getInputProps()} ref={fileInputRef} />
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column: Video Preview & Timeline Trimmer */}
-        <div className="lg:col-span-2 space-y-6">
-          {file && videoUrl ? (
-            <>
-              {/* Video Player */}
-              <div className="bg-white rounded-lg shadow-sm overflow-hidden">
-                <div className="relative aspect-video bg-gray-900">
-                  <video
-                    ref={videoRef}
-                    src={videoUrl}
-                    className="w-full h-full object-contain"
-                    controls
-                    onPlay={() => setIsPlaying(true)}
-                    onPause={() => setIsPlaying(false)}
-                    onEnded={() => setIsPlaying(false)}
-                  />
-                  {!isPlaying && (
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                      <div className="w-16 h-16 bg-white/90 rounded-full flex items-center justify-center shadow-lg transition-opacity duration-300">
-                        <Play className="w-8 h-8 text-blue-600 ml-1" />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* File Details */}
-              <div className="bg-white rounded-lg shadow-sm p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <FileVideo className="w-5 h-5 text-blue-600" />
-                    <div>
-                      <p className="text-sm font-medium text-gray-900">{file.name}</p>
-                      <div className="flex items-center gap-2 text-xs text-gray-500 mt-1">
-                        {videoMetadata.width && videoMetadata.height && (
-                          <>
-                            <span>
-                              {videoMetadata.width}x{videoMetadata.height}
-                            </span>
-                            <span>•</span>
-                          </>
-                        )}
-                        {videoMetadata.fps && (
-                          <>
-                            <span>{videoMetadata.fps}fps</span>
-                            <span>•</span>
-                          </>
-                        )}
-                        {videoMetadata.duration && (
-                          <>
-                            <span>{formatTime(videoMetadata.duration)}</span>
-                            <span>•</span>
-                          </>
-                        )}
-                        <span>{formatFileSize(file.size)}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleFileSelect}
-                    className="text-sm text-blue-600 hover:text-blue-700 transition-colors"
-                  >
-                    Change File
-                  </button>
-                </div>
-              </div>
-
-              {/* Visual Video Timeline Trimmer */}
-              {videoMetadata.duration && (
-                <div>
-                  <VideoTimelineTrimmer
-                    videoRef={videoRef as React.RefObject<HTMLVideoElement>}
-                    duration={videoMetadata.duration}
-                    onTrimChange={(start, end) => {
-                      setTrimEnabled(true);
-                      setStartTime(start);
-                      setEndTime(end);
-                    }}
-                  />
-                </div>
-              )}
-            </>
-          ) : (
-            /* Upload Card when No Video Selected */
-            <div
-              className={`bg-white rounded-lg border-2 border-dashed p-12 text-center cursor-pointer transition-all ${
-                isDragActive
-                  ? "border-blue-500 bg-blue-50"
-                  : "border-gray-300 hover:border-blue-400"
-              }`}
-            >
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center">
-                  <Upload className="w-8 h-8 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-lg font-semibold text-gray-900 mb-1">
-                    Drop MP4, MOV, or WebM video file here
-                  </p>
-                  <p className="text-sm text-gray-500">or click to browse your computer</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleFileSelect}
-                  className="bg-blue-600 text-white px-6 py-2 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors"
-                >
-                  Select Video
-                </button>
-              </div>
-            </div>
-          )}
+    <div className="space-y-5">
+      {/* Platform Preset Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#121519] border border-[#2B3038] rounded-sm px-4 py-3">
+        <div className="text-xs font-semibold text-[#B0B6C0]">
+          Quick Platform Presets
         </div>
-
-        {/* Right Column: Conversion Settings */}
-        <div className="lg:col-span-1">
-          <div className="bg-white rounded-lg shadow-sm p-6 sticky top-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Settings className="w-5 h-5 text-gray-600" />
-              <h2 className="text-lg font-semibold text-gray-900">Conversion Settings</h2>
-            </div>
-            <p className="text-sm text-gray-500 mb-6">Customize your output options</p>
-
-            {/* Output Format */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-gray-700 mb-3">
-                Output Format
-              </label>
-              <div className="flex gap-2">
-                {VIDEO_FORMATS.map((format) => (
-                  <button
-                    key={format}
-                    onClick={() => handleSettingChange(() => setTargetFormat(format))}
-                    className={`flex-1 px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                      targetFormat === format
-                        ? "bg-blue-600 text-white"
-                        : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+        <div
+          role="group"
+          aria-label="Platform encoding presets"
+          className="flex flex-wrap gap-1.5"
+        >
+          {PLATFORM_PRESETS.map((preset) => {
+            const active = activePreset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset.id)}
+                className={`px-3 py-1.5 rounded-sm text-xs border transition-colors min-h-[34px] inline-flex items-center gap-2 ${
+                  active
+                    ? "bg-[#F59E0B] text-[#111317] border-[#F59E0B] font-bold"
+                    : "bg-[#0E1013] text-[#B0B6C0] border-[#2B3038] hover:text-[#F1EFEA] hover:border-[#525A66] font-semibold"
+                }`}
+              >
+                <span>{preset.label}</span>
+                {preset.id !== "custom" && (
+                  <span
+                    className={`hidden md:inline deck-tabular ${
+                      active ? "text-[#111317]/80" : "text-[#9CA3AF]"
                     }`}
                   >
-                    {format.toUpperCase()}
-                  </button>
-                ))}
+                    {preset.hint}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Compact Video Intake Strip */}
+      <div
+        {...getRootProps()}
+        aria-label="Local video intake dropzone"
+        className={`deck-well-inset relative border rounded-sm px-5 py-4 sm:px-6 cursor-pointer transition-colors ${
+          isDragActive
+            ? "border-[#F59E0B] bg-[#1D1912]"
+            : intakeError
+            ? "border-[#EF4444]"
+            : file
+            ? "border-[#10B981]"
+            : "border-[#2B3038] hover:border-[#525A66]"
+        }`}
+      >
+        <input {...getInputProps()} />
+
+        {/* Machined corner ticks */}
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1.5 left-1.5 w-2 h-2 border-t-2 border-l-2 ${
+            isDragActive
+              ? "border-[#F59E0B]"
+              : file
+              ? "border-[#10B981]"
+              : "border-[#525A66]"
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 border-t-2 border-r-2 ${
+            isDragActive
+              ? "border-[#F59E0B]"
+              : file
+              ? "border-[#10B981]"
+              : "border-[#525A66]"
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-1.5 left-1.5 w-2 h-2 border-b-2 border-l-2 ${
+            isDragActive
+              ? "border-[#F59E0B]"
+              : file
+              ? "border-[#10B981]"
+              : "border-[#525A66]"
+          }`}
+        />
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute bottom-1.5 right-1.5 w-2 h-2 border-b-2 border-r-2 ${
+            isDragActive
+              ? "border-[#F59E0B]"
+              : file
+              ? "border-[#10B981]"
+              : "border-[#525A66]"
+          }`}
+        />
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2.5 text-sm sm:text-base font-bold text-[#F1EFEA]">
+              <Upload
+                className={`w-4 h-4 shrink-0 ${
+                  isDragActive ? "text-[#F59E0B]" : "text-[#B0B6C0]"
+                }`}
+                strokeWidth={1.75}
+              />
+              <span>
+                {isDragActive
+                  ? "Release video to load into browser RAM"
+                  : file
+                  ? `Loaded: ${file.name}`
+                  : "Drop MP4, MOV, WebM, AVI, or MKV video, or click to browse"}
+              </span>
+            </div>
+            <p className="text-xs text-[#9CA3AF]">
+              Supports{" "}
+              <span className="deck-tabular text-[#B0B6C0]">
+                MP4 · MOV · WEBM · AVI · MKV · MPEG · FLV
+              </span>{" "}
+              processed inside browser RAM.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+            <button
+              id="video-load-action"
+              type="button"
+              onClick={open}
+              className="inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] font-bold text-xs sm:text-sm px-5 py-3 rounded-sm transition-colors min-h-[44px]"
+            >
+              <Upload className="w-4 h-4" strokeWidth={2} />
+              <span>{file ? "Replace Video" : "Load Video File"}</span>
+            </button>
+            {file && (
+              <button
+                type="button"
+                onClick={clearVideo}
+                aria-label="Clear loaded video"
+                className="inline-flex items-center justify-center border border-[#3D4450] bg-[#16191D] hover:border-[#F1EFEA] text-[#B0B6C0] hover:text-[#F1EFEA] px-3 py-3 rounded-sm min-h-[44px]"
+              >
+                <X className="w-4 h-4" strokeWidth={1.75} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {intakeError && (
+          <div
+            role="alert"
+            onClick={(e) => e.stopPropagation()}
+            className="mt-3 pt-3 border-t border-[#2B3038] flex flex-wrap items-center justify-between gap-2 text-xs text-[#FCA5A5]"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-[#EF4444] shrink-0" strokeWidth={1.75} />
+              <span>{intakeError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIntakeError(null)}
+              className="text-[#B0B6C0] hover:text-[#F1EFEA] px-2 py-1"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* 7 / 5 Master Monitor + Encode Console Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left 7-col: 16:9 Local Video Monitor & Telemetry */}
+        <div className="lg:col-span-7 deck-chassis-elevation border border-[#2B3038] rounded-sm p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <FileVideo className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+              <h2 className="text-base font-bold text-[#F1EFEA]">
+                Local Video Monitor
+              </h2>
+            </div>
+            {file && (
+              <span className="deck-tabular text-xs text-[#10B981]">
+                0 B UPLOADED
+              </span>
+            )}
+          </div>
+
+          <div className="deck-well-inset border border-[#232830] rounded-sm aspect-video overflow-hidden flex items-center justify-center relative">
+            {file && videoUrl && !previewUnavailable ? (
+              <video
+                ref={videoRef}
+                src={videoUrl}
+                className="w-full h-full object-contain bg-[#0E1013]"
+                controls
+              />
+            ) : file && previewUnavailable ? (
+              <div className="px-6 text-center space-y-2">
+                <AlertCircle className="w-6 h-6 text-[#F59E0B] mx-auto" strokeWidth={1.75} />
+                <p className="text-sm font-semibold text-[#F1EFEA]">
+                  Native browser preview unavailable for this container
+                </p>
+                <p className="text-xs text-[#9CA3AF] max-w-[44ch] mx-auto">
+                  Your browser cannot play this codec directly (common with MKV or AVI),
+                  but FFmpeg WASM can convert it locally into MP4, WebM, MOV, or GIF.
+                </p>
+              </div>
+            ) : (
+              <div className="px-6 text-center space-y-1.5">
+                <p className="text-sm font-semibold text-[#F1EFEA]">
+                  16:9 Preview Monitor Idle
+                </p>
+                <p className="text-xs text-[#9CA3AF] max-w-[42ch] mx-auto">
+                  Load a video above to inspect resolution, FPS, duration, and scrub
+                  trim points before encoding.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Source Telemetry Readout Bar */}
+          <div className="deck-well-inset border border-[#232830] rounded-sm px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold text-[#F1EFEA] truncate max-w-[260px]">
+              {file ? file.name : "No source loaded"}
+            </span>
+            <div className="deck-tabular text-xs text-[#B0B6C0] flex flex-wrap items-center gap-3">
+              {videoMetadata.width && videoMetadata.height && (
+                <span>
+                  {videoMetadata.width}×{videoMetadata.height}
+                </span>
+              )}
+              {videoMetadata.fps && <span>{videoMetadata.fps} fps</span>}
+              {typeof videoMetadata.duration === "number" && (
+                <span>{formatTime(videoMetadata.duration)}</span>
+              )}
+              <span>{file ? formatFileSize(file.size) : "0 B"}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right 5-col: Output & Encode Console */}
+        <div className="lg:col-span-5 deck-chassis-elevation border border-[#2B3038] rounded-sm p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+                <h2 className="text-base font-bold text-[#F1EFEA]">
+                  Output &amp; Encode Console
+                </h2>
+              </div>
+              <span className="deck-tabular text-xs text-[#9CA3AF]">
+                {targetFormat.toUpperCase()} ·{" "}
+                {resolution === "original" ? "ORIG" : resolution.toUpperCase()}
+              </span>
+            </div>
+
+            {/* Output Format */}
+            <div>
+              <span className="block text-xs font-semibold text-[#B0B6C0] mb-1.5">
+                Output Format
+              </span>
+              <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 gap-2">
+                {VIDEO_FORMATS.map((fmt) => {
+                  const active = targetFormat === fmt;
+                  return (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() =>
+                        handleManualSettingChange(() => setTargetFormat(fmt), "Output format")
+                      }
+                      className={`deck-tabular py-2 px-2 rounded-sm text-xs font-semibold border transition-colors min-h-[38px] ${
+                        active
+                          ? "bg-[#F59E0B] text-[#111317] border-[#F59E0B] font-bold"
+                          : "bg-[#0E1013] text-[#B0B6C0] border-[#2B3038] hover:text-[#F1EFEA] hover:border-[#525A66]"
+                      }`}
+                    >
+                      {fmt.toUpperCase()}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Resolution */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-gray-700 mb-3">
-                Resolution
+            <div>
+              <label
+                htmlFor="video-resolution-select"
+                className="block text-xs font-semibold text-[#B0B6C0] mb-1.5"
+              >
+                Resolution (Lanczos Scaling)
               </label>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
+              <select
+                id="video-resolution-select"
+                value={resolution}
+                onChange={(e) =>
+                  handleManualSettingChange(() => setResolution(e.target.value), "Resolution")
+                }
+                className="w-full px-3.5 py-2.5 border border-[#2B3038] rounded-sm text-sm bg-[#0E1013] text-[#F1EFEA]"
+              >
                 {RESOLUTIONS.map((res) => (
-                  <button
-                    key={res.value}
-                    onClick={() => handleSettingChange(() => setResolution(res.value))}
-                    className={`w-full px-4 py-3 rounded-lg text-sm font-medium text-left transition-colors ${
-                      resolution === res.value
-                        ? "border-2 border-blue-600 text-blue-600 bg-blue-50"
-                        : "border border-gray-200 text-gray-700 hover:border-gray-300"
-                    }`}
-                  >
+                  <option key={res.value} value={res.value}>
                     {res.label}
-                  </button>
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
 
-            {/* Quality */}
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Quality
-              </label>
-              <p className="text-xs text-gray-500 mb-3">{getQualityLabel()}</p>
+            {/* Quality Slider */}
+            <div>
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <label
+                  htmlFor="video-quality-range"
+                  className="font-semibold text-[#B0B6C0]"
+                >
+                  Encoding Quality
+                </label>
+                <span className="deck-tabular text-[#F1EFEA] font-semibold">
+                  {quality}% · {getQualityLabel()}
+                </span>
+              </div>
               <input
+                id="video-quality-range"
                 type="range"
                 min="1"
                 max="100"
                 value={quality}
-                onChange={(e) => handleSettingChange(() => setQuality(Number(e.target.value)))}
-                style={{
-                  background: `linear-gradient(to right, #2563eb 0%, #2563eb ${quality}%, #e5e7eb ${quality}%, #e5e7eb 100%)`,
-                }}
-                className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                onChange={(e) =>
+                  handleManualSettingChange(() => setQuality(Number(e.target.value)), "Quality")
+                }
+                className="deck-range w-full h-2"
               />
-              <div className="flex justify-between text-xs text-gray-500 mt-2">
-                <span>Small Size</span>
-                <span>High Quality ↑</span>
+              <div className="flex justify-between text-xs text-[#9CA3AF] mt-1">
+                <span>Smaller File</span>
+                <span>Higher Fidelity</span>
               </div>
             </div>
 
-            {/* Advanced Options */}
-            <div className="mb-6">
-              <button
-                onClick={() => setShowAdvanced(!showAdvanced)}
-                className="w-full flex items-center justify-between px-4 py-3 border border-gray-200 rounded-lg hover:border-gray-300 transition-colors"
-              >
-                <div className="flex items-center gap-2">
-                  <Settings className="w-4 h-4 text-gray-600" />
-                  <span className="text-sm font-medium text-gray-700">Advanced Options</span>
-                </div>
-                {showAdvanced ? (
-                  <ChevronUp className="w-4 h-4 text-gray-600" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-gray-600" />
-                )}
-              </button>
-              {showAdvanced && (
-                <div className="mt-4 p-4 bg-gray-50 rounded-lg space-y-4">
-                  {/* Frame Rate */}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Frame Rate
-                    </label>
-                    <select
-                      value={fps}
-                      onChange={(e) => handleSettingChange(() => setFps(Number(e.target.value)))}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm bg-white text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      {FPS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+            {/* FPS & Audio Track */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="video-fps-select"
+                  className="block text-xs font-semibold text-[#B0B6C0] mb-1.5"
+                >
+                  Frame Rate
+                </label>
+                <select
+                  id="video-fps-select"
+                  value={fps}
+                  onChange={(e) =>
+                    handleManualSettingChange(() => setFps(Number(e.target.value)), "Frame rate")
+                  }
+                  className="w-full px-3 py-2 border border-[#2B3038] rounded-sm text-xs bg-[#0E1013] text-[#F1EFEA]"
+                >
+                  {FPS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                  {/* Audio Removal */}
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      {removeAudio ? (
-                        <VolumeX className="w-4 h-4 text-gray-600" />
-                      ) : (
-                        <Volume2 className="w-4 h-4 text-gray-600" />
-                      )}
-                      <span className="text-sm font-medium text-gray-700">Remove Audio</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSettingChange(() => setRemoveAudio(!removeAudio))}
-                      className={`relative w-12 h-6 rounded-full transition-colors ${
-                        removeAudio ? "bg-blue-600" : "bg-gray-300"
-                      }`}
-                    >
-                      <div
-                        className={`absolute top-1 left-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                          removeAudio ? "translate-x-6" : ""
-                        }`}
-                      />
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div>
+                <span className="block text-xs font-semibold text-[#B0B6C0] mb-1.5">
+                  Audio Stream
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={!removeAudio}
+                  onClick={() =>
+                    handleManualSettingChange(
+                      () => setRemoveAudio(!removeAudio),
+                      "Audio stream"
+                    )
+                  }
+                  className={`w-full px-3 py-2 border rounded-sm text-xs font-semibold inline-flex items-center justify-between transition-colors min-h-[36px] ${
+                    removeAudio
+                      ? "bg-[#16191D] border-[#F59E0B] text-[#F59E0B]"
+                      : "bg-[#0E1013] border-[#2B3038] text-[#F1EFEA] hover:border-[#525A66]"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    {removeAudio ? (
+                      <VolumeX className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    )}
+                    <span>{removeAudio ? "Audio Muted" : "Audio Kept"}</span>
+                  </span>
+                </button>
+              </div>
             </div>
+          </div>
 
-            {/* Convert Button */}
-            <button
-              onClick={convert}
-              disabled={!file || converting}
-              className={`w-full bg-blue-600 text-white px-6 py-3 rounded-md font-medium hover:bg-blue-700 transition-colors ${
-                !file || converting ? "opacity-50 cursor-not-allowed" : ""
-              }`}
-            >
-              {converting ? `Converting... ${progress}%` : "Convert Now"}
-            </button>
+          {/* Convert Actuator & Progress */}
+          <div className="space-y-3 pt-3 border-t border-[#2B3038]">
+            {settingsNotice && (
+              <p className="text-xs text-[#F59E0B]">{settingsNotice}</p>
+            )}
 
-            {converting && (
-              <div className="mt-4">
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div
-                    className="bg-blue-600 h-2 rounded-full transition-all"
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
+            {convertedResult && !converting && (
+              <div className="deck-well-inset border border-[#2B3038] rounded-sm px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-[#F1EFEA] truncate">
+                  <Check className="w-3.5 h-3.5 text-[#10B981] shrink-0" strokeWidth={2} />
+                  <span className="truncate">{convertedResult.filename}</span>
+                </span>
+                <span className="deck-tabular text-[#10B981] shrink-0">
+                  {formatFileSize(convertedResult.size)} · 0 B TX
+                </span>
               </div>
             )}
+
+            {converting && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-[#B0B6C0]">Encoding in local RAM...</span>
+                  <span className="deck-tabular text-[#F1EFEA] font-semibold">
+                    {progress}%
+                  </span>
+                </div>
+                <progress
+                  className="deck-progress w-full"
+                  max={100}
+                  value={progress}
+                  aria-label="Video conversion progress"
+                />
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={convert}
+              disabled={!file || converting}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#F59E0B] hover:bg-[#FBBF24] active:translate-y-px text-[#111317] px-5 py-3 rounded-sm text-sm font-bold transition-colors min-h-[44px] disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              {converting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                  <span>Converting Locally ({progress}%)</span>
+                </>
+              ) : (
+                <>
+                  <Zap className="w-4 h-4" strokeWidth={2} />
+                  <span>Convert Video</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
       </div>
+
+      {/* Full-Width Video Timeline Trimmer */}
+      <VideoTimelineTrimmer
+        videoRef={videoRef}
+        duration={videoMetadata.duration || 0}
+        hasFile={Boolean(file)}
+        previewUnavailable={previewUnavailable}
+        trimEnabled={trimEnabled}
+        onToggleTrim={setTrimEnabled}
+        onTrimChange={(start, end) => {
+          setStartTime(start);
+          setEndTime(end);
+        }}
+      />
     </div>
   );
 }
