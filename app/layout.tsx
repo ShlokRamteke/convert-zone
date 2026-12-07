@@ -7,7 +7,7 @@ const websiteUrl =
   process.env.WEBSITE_URL || "https://convert-zone.vercel.app";
 
 export const viewport: Viewport = {
-  themeColor: "#2563eb",
+  themeColor: "#16191D",
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
@@ -96,7 +96,7 @@ export default function RootLayout({
 
   return (
     <html lang="en" className="dark">
-      <body className="min-h-screen bg-cyber-black text-cyber-text font-mono">
+      <body className="min-h-screen bg-[#16191D] text-[#F1EFEA] antialiased">
         {/* Google Analytics GA4 */}
         {gaId && (
           <>
@@ -137,7 +137,7 @@ export default function RootLayout({
         )}
 
         <ToastProvider>
-          <div className="min-h-screen bg-cyber-grid bg-grid">
+          <div className="min-h-screen">
             {children}
           </div>
         </ToastProvider>
