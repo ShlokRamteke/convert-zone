@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, RotateCcw, Scissors } from "lucide-react";
+import { Play, Pause, RotateCcw, Scissors, AlertCircle } from "lucide-react";
 
 interface AudioWaveformTrimmerProps {
-  file: File;
+  file: File | null;
+  trimEnabled: boolean;
+  onToggleTrim: (enabled: boolean) => void;
   onTrimChange: (startTime: string, endTime: string, durationSec: number) => void;
 }
 
@@ -34,6 +36,8 @@ function formatTimeHHMMSS(seconds: number): string {
 
 export default function AudioWaveformTrimmer({
   file,
+  trimEnabled,
+  onToggleTrim,
   onTrimChange,
 }: AudioWaveformTrimmerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -42,11 +46,20 @@ export default function AudioWaveformTrimmer({
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [decodeError, setDecodeError] = useState<string | null>(null);
   const [totalDuration, setTotalDuration] = useState(0);
   const [startSec, setStartSec] = useState(0);
   const [endSec, setEndSec] = useState(0);
 
   useEffect(() => {
+    setIsPlaying(false);
+    setIsLoaded(false);
+    setDecodeError(null);
+    setTotalDuration(0);
+    setStartSec(0);
+    setEndSec(0);
+    regionRef.current = null;
+
     if (!containerRef.current || !file) return;
 
     let isMounted = true;
@@ -60,19 +73,18 @@ export default function AudioWaveformTrimmer({
 
         if (!isMounted || !containerRef.current) return;
 
-        // Clean up previous instance
         if (wavesurferRef.current) {
           wavesurferRef.current.destroy();
         }
 
         const ws = WaveSurfer.create({
           container: containerRef.current,
-          waveColor: "#93c5fd",
-          progressColor: "#2563eb",
-          cursorColor: "#1d4ed8",
+          waveColor: "#4B5563",
+          progressColor: "#F59E0B",
+          cursorColor: "#F1EFEA",
           barWidth: 2,
           barGap: 2,
-          height: 96,
+          height: 112,
           url: objectUrl,
         });
 
@@ -86,15 +98,14 @@ export default function AudioWaveformTrimmer({
           setTotalDuration(duration);
           setIsLoaded(true);
 
-          const initialEnd = Math.min(duration, duration > 30 ? 30 : duration);
+          const initialEnd = duration;
           setStartSec(0);
           setEndSec(initialEnd);
 
-          // Add draggable trim region
           const region = wsRegions.addRegion({
             start: 0,
             end: initialEnd,
-            color: "rgba(37, 99, 235, 0.25)",
+            color: "rgba(245, 158, 11, 0.24)",
             drag: true,
             resize: true,
           });
@@ -106,6 +117,7 @@ export default function AudioWaveformTrimmer({
             if (!isMounted) return;
             setStartSec(region.start);
             setEndSec(region.end);
+            onToggleTrim(true);
             onTrimChange(
               formatTimeHHMMSS(region.start),
               formatTimeHHMMSS(region.end),
@@ -114,11 +126,25 @@ export default function AudioWaveformTrimmer({
           });
         });
 
+        ws.on("error", () => {
+          if (!isMounted) return;
+          setDecodeError(
+            "Waveform preview is unavailable for this container in browser audio, but FFmpeg WASM can still convert the full track locally."
+          );
+          onToggleTrim(false);
+        });
+
         ws.on("play", () => setIsPlaying(true));
         ws.on("pause", () => setIsPlaying(false));
         ws.on("finish", () => setIsPlaying(false));
       } catch (err) {
         console.error("Failed to load WaveSurfer:", err);
+        if (isMounted) {
+          setDecodeError(
+            "Waveform preview could not initialize for this file. Full-track conversion remains ready."
+          );
+          onToggleTrim(false);
+        }
       }
     };
 
@@ -136,8 +162,12 @@ export default function AudioWaveformTrimmer({
   }, [file]);
 
   const togglePlayPause = () => {
-    if (!wavesurferRef.current) return;
-    if (regionRef.current) {
+    if (!wavesurferRef.current || !isLoaded) return;
+    if (isPlaying) {
+      wavesurferRef.current.pause();
+      return;
+    }
+    if (regionRef.current && trimEnabled) {
       regionRef.current.play();
     } else {
       wavesurferRef.current.playPause();
@@ -153,6 +183,7 @@ export default function AudioWaveformTrimmer({
     });
     setStartSec(0);
     setEndSec(newEnd);
+    onToggleTrim(true);
     onTrimChange(formatTimeHHMMSS(0), formatTimeHHMMSS(newEnd), newEnd);
   };
 
@@ -164,90 +195,135 @@ export default function AudioWaveformTrimmer({
     });
     setStartSec(0);
     setEndSec(totalDuration);
+    onToggleTrim(false);
     onTrimChange(formatTimeHHMMSS(0), formatTimeHHMMSS(totalDuration), totalDuration);
   };
 
   return (
-    <div className="bg-white rounded-lg border border-blue-100 p-5 shadow-sm space-y-4">
+    <div className="deck-chassis-elevation border border-[#2B3038] rounded-sm p-5 sm:p-6 flex flex-col justify-between gap-4 h-full">
       {/* Header */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Scissors className="w-5 h-5 text-blue-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Audio Timeline Trimmer</h3>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Scissors className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+          <h2 className="text-base font-bold text-[#F1EFEA]">
+            Waveform Region Trimmer
+          </h2>
         </div>
 
-        {/* Quick Presets */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            disabled={!file || !isLoaded}
+            onClick={() => onToggleTrim(!trimEnabled)}
+            aria-pressed={trimEnabled}
+            className={`px-2.5 py-1.5 text-xs font-semibold rounded-sm border transition-colors min-h-[32px] disabled:opacity-40 disabled:cursor-not-allowed ${
+              trimEnabled && file && isLoaded
+                ? "bg-[#F59E0B] text-[#111317] border-[#F59E0B]"
+                : "bg-[#16191D] text-[#B0B6C0] border-[#2B3038] hover:border-[#525A66]"
+            }`}
+          >
+            {trimEnabled ? "Trim Active" : "Trim Off"}
+          </button>
+          <button
+            type="button"
+            disabled={!file || !isLoaded}
             onClick={() => handlePreset(15)}
-            className="text-xs bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-600 px-2.5 py-1 rounded transition-colors"
+            className="text-xs bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm transition-colors min-h-[32px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             First 15s
           </button>
           <button
             type="button"
+            disabled={!file || !isLoaded}
             onClick={() => handlePreset(30)}
-            className="text-xs bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-600 px-2.5 py-1 rounded transition-colors"
+            className="text-xs bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm transition-colors min-h-[32px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             First 30s
           </button>
           <button
             type="button"
+            disabled={!file || !isLoaded}
             onClick={handleReset}
-            className="text-xs flex items-center gap-1 bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-600 px-2.5 py-1 rounded transition-colors"
+            className="text-xs inline-flex items-center gap-1 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm transition-colors min-h-[32px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <RotateCcw className="w-3 h-3" />
-            Reset
+            <RotateCcw className="w-3 h-3" strokeWidth={1.75} />
+            <span>Full</span>
           </button>
         </div>
       </div>
 
-      {/* Waveform Container */}
-      <div className="relative bg-gray-50 border border-gray-200 rounded-md p-3">
-        {!isLoaded && (
-          <div className="h-24 flex items-center justify-center text-sm text-gray-400">
-            Loading audio waveform...
+      {/* Recessed Waveform Well */}
+      <div className="deck-well-inset flex-1 relative border border-[#232830] rounded-sm p-4 min-h-[156px] flex flex-col justify-center">
+        {!file ? (
+          <div className="text-center py-6 space-y-1.5">
+            <p className="text-sm font-semibold text-[#F1EFEA]">
+              No audio track loaded in trimmer
+            </p>
+            <p className="text-xs text-[#9CA3AF] max-w-[44ch] mx-auto">
+              Drop an audio or video file above to render its waveform and drag
+              start/end handles.
+            </p>
           </div>
+        ) : decodeError ? (
+          <div className="flex items-start gap-2.5 text-xs text-[#E5E7EB] py-4 px-2">
+            <AlertCircle className="w-4 h-4 text-[#F59E0B] shrink-0 mt-0.5" strokeWidth={1.75} />
+            <p className="leading-relaxed">{decodeError}</p>
+          </div>
+        ) : (
+          <>
+            {!isLoaded && (
+              <div className="h-28 flex items-center justify-center text-xs text-[#9CA3AF]">
+                Decoding audio waveform in local memory...
+              </div>
+            )}
+            <div ref={containerRef} className={`w-full ${!isLoaded ? "hidden" : ""}`} />
+          </>
         )}
-        <div ref={containerRef} className="w-full" />
       </div>
 
-      {/* Play Controls & Time Metadata */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+      {/* Transport & Timecode Readout */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           type="button"
           onClick={togglePlayPause}
-          disabled={!isLoaded}
-          className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
+          disabled={!file || !isLoaded || Boolean(decodeError)}
+          className="inline-flex items-center justify-center gap-2 border border-[#3D4450] bg-[#16191D] hover:border-[#F59E0B] text-[#F1EFEA] px-4 py-2.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {isPlaying ? (
             <>
-              <Pause className="w-4 h-4" />
-              Pause Preview
+              <Pause className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} />
+              <span>Pause Preview</span>
             </>
           ) : (
             <>
-              <Play className="w-4 h-4 ml-0.5" />
-              Play Trimmed Region
+              <Play className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} />
+              <span>{trimEnabled ? "Play Trimmed Region" : "Play Full Track"}</span>
             </>
           )}
         </button>
 
-        <div className="flex items-center gap-4 bg-gray-50 px-4 py-2 rounded-md border border-gray-200 font-mono text-gray-700">
+        <div className="deck-well-inset border border-[#232830] rounded-sm px-3.5 py-2 flex flex-wrap items-center justify-between sm:justify-start gap-x-4 gap-y-1 deck-tabular text-xs">
           <div>
-            <span className="text-gray-400">Start: </span>
-            <span className="font-semibold text-blue-600">{formatTime(startSec)}</span>
+            <span className="text-[#9CA3AF] mr-1.5">START</span>
+            <span className="font-semibold text-[#F1EFEA]">
+              {formatTime(startSec)}
+            </span>
           </div>
-          <span className="text-gray-300">|</span>
+          <span className="hidden sm:inline text-[#3D4450]" aria-hidden="true">
+            |
+          </span>
           <div>
-            <span className="text-gray-400">End: </span>
-            <span className="font-semibold text-blue-600">{formatTime(endSec)}</span>
+            <span className="text-[#9CA3AF] mr-1.5">END</span>
+            <span className="font-semibold text-[#F1EFEA]">
+              {formatTime(endSec)}
+            </span>
           </div>
-          <span className="text-gray-300">|</span>
+          <span className="hidden sm:inline text-[#3D4450]" aria-hidden="true">
+            |
+          </span>
           <div>
-            <span className="text-gray-400">Duration: </span>
-            <span className="font-semibold text-emerald-600">
+            <span className="text-[#9CA3AF] mr-1.5">SPAN</span>
+            <span className="font-semibold text-[#F59E0B]">
               {formatTime(Math.max(0, endSec - startSec))}
             </span>
           </div>
