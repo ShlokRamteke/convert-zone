@@ -5,7 +5,11 @@ import { Scissors, RotateCcw, Play, Pause, Bookmark, Flag } from "lucide-react";
 
 interface VideoTimelineTrimmerProps {
   videoRef: React.RefObject<HTMLVideoElement>;
-  duration: number; // in seconds
+  duration: number;
+  hasFile: boolean;
+  previewUnavailable: boolean;
+  trimEnabled: boolean;
+  onToggleTrim: (enabled: boolean) => void;
   onTrimChange: (startTime: string, endTime: string) => void;
 }
 
@@ -30,30 +34,40 @@ function formatDisplayTime(seconds: number): string {
 export default function VideoTimelineTrimmer({
   videoRef,
   duration,
+  hasFile,
+  previewUnavailable,
+  trimEnabled,
+  onToggleTrim,
   onTrimChange,
 }: VideoTimelineTrimmerProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [startSec, setStartSec] = useState(0);
-  const [endSec, setEndSec] = useState(Math.min(duration, 30));
+  const [endSec, setEndSec] = useState(duration);
   const [currentTime, setCurrentTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [draggingHandle, setDraggingHandle] = useState<"start" | "end" | "playhead" | null>(null);
+  const [draggingHandle, setDraggingHandle] = useState<
+    "start" | "end" | "playhead" | null
+  >(null);
+
+  const isInteractive = hasFile && duration > 0 && !previewUnavailable;
 
   useEffect(() => {
-    const defaultEnd = Math.min(duration, 30);
     setStartSec(0);
-    setEndSec(defaultEnd);
-    onTrimChange(formatTimeHHMMSS(0), formatTimeHHMMSS(defaultEnd));
+    setEndSec(duration);
+    setCurrentTime(0);
+    setIsPlaying(false);
+    if (duration > 0) {
+      onTrimChange(formatTimeHHMMSS(0), formatTimeHHMMSS(duration));
+    }
   }, [duration]);
 
-  // Sync video timeupdate
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !isInteractive) return;
 
     const handleTimeUpdate = () => {
       setCurrentTime(video.currentTime);
-      if (video.currentTime >= endSec && !video.paused) {
+      if (trimEnabled && video.currentTime >= endSec && !video.paused) {
         video.pause();
         video.currentTime = startSec;
         setIsPlaying(false);
@@ -72,10 +86,9 @@ export default function VideoTimelineTrimmer({
       video.removeEventListener("play", handlePlay);
       video.removeEventListener("pause", handlePause);
     };
-  }, [videoRef, startSec, endSec]);
+  }, [videoRef, startSec, endSec, trimEnabled, isInteractive]);
 
-  // Convert mouse X to time in seconds
-  const getTimeFromMouse = useCallback(
+  const getTimeFromPointer = useCallback(
     (clientX: number): number => {
       if (!trackRef.current || duration <= 0) return 0;
       const rect = trackRef.current.getBoundingClientRect();
@@ -85,29 +98,30 @@ export default function VideoTimelineTrimmer({
     [duration]
   );
 
-  // Mouse Drag Logic
   useEffect(() => {
-    if (!draggingHandle) return;
+    if (!draggingHandle || !isInteractive) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
-      const mouseSec = getTimeFromMouse(e.clientX);
+    const handlePointerMove = (e: PointerEvent) => {
+      const pointerSec = getTimeFromPointer(e.clientX);
 
       if (draggingHandle === "start") {
-        const clamped = Math.max(0, Math.min(mouseSec, endSec - 0.5));
+        const clamped = Math.max(0, Math.min(pointerSec, endSec - 0.5));
         setStartSec(clamped);
         if (videoRef.current) {
           videoRef.current.currentTime = clamped;
         }
+        onToggleTrim(true);
         onTrimChange(formatTimeHHMMSS(clamped), formatTimeHHMMSS(endSec));
       } else if (draggingHandle === "end") {
-        const clamped = Math.min(duration, Math.max(mouseSec, startSec + 0.5));
+        const clamped = Math.min(duration, Math.max(pointerSec, startSec + 0.5));
         setEndSec(clamped);
         if (videoRef.current) {
           videoRef.current.currentTime = clamped;
         }
+        onToggleTrim(true);
         onTrimChange(formatTimeHHMMSS(startSec), formatTimeHHMMSS(clamped));
       } else if (draggingHandle === "playhead") {
-        const clamped = Math.max(0, Math.min(duration, mouseSec));
+        const clamped = Math.max(0, Math.min(duration, pointerSec));
         setCurrentTime(clamped);
         if (videoRef.current) {
           videoRef.current.currentTime = clamped;
@@ -115,21 +129,31 @@ export default function VideoTimelineTrimmer({
       }
     };
 
-    const handleMouseUp = () => {
+    const handlePointerUp = () => {
       setDraggingHandle(null);
     };
 
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
     return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
     };
-  }, [draggingHandle, endSec, startSec, duration, getTimeFromMouse, onTrimChange, videoRef]);
+  }, [
+    draggingHandle,
+    endSec,
+    startSec,
+    duration,
+    getTimeFromPointer,
+    onTrimChange,
+    onToggleTrim,
+    videoRef,
+    isInteractive,
+  ]);
 
   const handleTrackClick = (e: React.MouseEvent) => {
-    if (draggingHandle) return;
-    const clickSec = getTimeFromMouse(e.clientX);
+    if (draggingHandle || !isInteractive) return;
+    const clickSec = getTimeFromPointer(e.clientX);
     setCurrentTime(clickSec);
     if (videoRef.current) {
       videoRef.current.currentTime = clickSec;
@@ -138,48 +162,104 @@ export default function VideoTimelineTrimmer({
 
   const setInPointToPlayhead = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !isInteractive) return;
     const cur = video.currentTime;
     const clamped = Math.max(0, Math.min(cur, endSec - 0.5));
     setStartSec(clamped);
+    onToggleTrim(true);
     onTrimChange(formatTimeHHMMSS(clamped), formatTimeHHMMSS(endSec));
   };
 
   const setOutPointToPlayhead = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !isInteractive) return;
     const cur = video.currentTime;
     const clamped = Math.min(duration, Math.max(cur, startSec + 0.5));
     setEndSec(clamped);
+    onToggleTrim(true);
     onTrimChange(formatTimeHHMMSS(startSec), formatTimeHHMMSS(clamped));
   };
 
   const handlePreset = (seconds: number) => {
+    if (!isInteractive) return;
     const newEnd = Math.min(duration, seconds);
     setStartSec(0);
     setEndSec(newEnd);
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
     }
+    onToggleTrim(true);
     onTrimChange(formatTimeHHMMSS(0), formatTimeHHMMSS(newEnd));
   };
 
+  const handleSliderKeyDown = (
+    handle: "start" | "end",
+    e: React.KeyboardEvent<HTMLDivElement>
+  ) => {
+    if (!isInteractive) return;
+    const step = e.shiftKey ? 5 : 1;
+    let nextStart = startSec;
+    let nextEnd = endSec;
+
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (handle === "start") {
+        nextStart = Math.max(0, startSec - step);
+      } else {
+        nextEnd = Math.max(startSec + 0.5, endSec - step);
+      }
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (handle === "start") {
+        nextStart = Math.min(endSec - 0.5, startSec + step);
+      } else {
+        nextEnd = Math.min(duration, endSec + step);
+      }
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      if (handle === "start") {
+        nextStart = 0;
+      } else {
+        nextEnd = Math.min(duration, startSec + 0.5);
+      }
+    } else if (e.key === "End") {
+      e.preventDefault();
+      if (handle === "start") {
+        nextStart = Math.max(0, endSec - 0.5);
+      } else {
+        nextEnd = duration;
+      }
+    } else {
+      return;
+    }
+
+    setStartSec(nextStart);
+    setEndSec(nextEnd);
+    if (videoRef.current) {
+      videoRef.current.currentTime = handle === "start" ? nextStart : nextEnd;
+    }
+    onToggleTrim(true);
+    onTrimChange(formatTimeHHMMSS(nextStart), formatTimeHHMMSS(nextEnd));
+  };
+
   const handleReset = () => {
+    if (!isInteractive) return;
     setStartSec(0);
     setEndSec(duration);
     if (videoRef.current) {
       videoRef.current.currentTime = 0;
     }
+    onToggleTrim(false);
     onTrimChange(formatTimeHHMMSS(0), formatTimeHHMMSS(duration));
   };
 
   const togglePreview = () => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !isInteractive) return;
     if (isPlaying) {
       video.pause();
     } else {
-      if (video.currentTime < startSec || video.currentTime >= endSec) {
+      if (trimEnabled && (video.currentTime < startSec || video.currentTime >= endSec)) {
         video.currentTime = startSec;
       }
       video.play();
@@ -190,177 +270,260 @@ export default function VideoTimelineTrimmer({
   const startPct = duration > 0 ? (startSec / duration) * 100 : 0;
   const endPct = duration > 0 ? (endSec / duration) * 100 : 100;
 
-  // Generate tick marks across timeline
-  const tickCount = 10;
-  const ticks = Array.from({ length: tickCount + 1 }).map((_, i) => (i / tickCount) * duration);
+  const tickCount = 6;
+  const ticks = Array.from({ length: tickCount + 1 }).map(
+    (_, i) => (i / tickCount) * (duration > 0 ? duration : 60)
+  );
 
   return (
-    <div className="bg-white rounded-lg p-5 shadow-sm border border-blue-100 space-y-4 select-none">
-      {/* Top Bar: Title & In/Out Quick Buttons */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3">
-        <div className="flex items-center gap-2">
-          <Scissors className="w-5 h-5 text-blue-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Video Timeline Trimmer</h3>
+    <div className="deck-chassis-elevation border border-[#2B3038] rounded-sm p-5 sm:p-6 space-y-4">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2B3038] pb-3.5">
+        <div className="flex items-center gap-2.5">
+          <Scissors className="w-4 h-4 text-[#B0B6C0]" strokeWidth={1.75} />
+          <h2 className="text-base font-bold text-[#F1EFEA]">
+            Video Timeline Trimmer
+          </h2>
         </div>
 
-        {/* Shortcuts: Set In [ & Out ] */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            disabled={!isInteractive}
+            onClick={() => onToggleTrim(!trimEnabled)}
+            aria-pressed={trimEnabled}
+            className={`px-2.5 py-1.5 text-xs font-semibold rounded-sm border transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed ${
+              trimEnabled && isInteractive
+                ? "bg-[#F59E0B] text-[#111317] border-[#F59E0B]"
+                : "bg-[#16191D] text-[#B0B6C0] border-[#2B3038] hover:border-[#525A66]"
+            }`}
+          >
+            {trimEnabled ? "Trim Active" : "Trim Off"}
+          </button>
+
+          <button
+            type="button"
+            disabled={!isInteractive}
             onClick={setInPointToPlayhead}
-            title="Set In Point (Start) at Playhead"
-            className="flex items-center gap-1 bg-gray-100 hover:bg-blue-50 text-xs font-medium text-gray-700 hover:text-blue-600 px-2.5 py-1.5 rounded transition-colors"
+            title="Set Start Point at Playhead"
+            className="inline-flex items-center gap-1.5 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Bookmark className="w-3.5 h-3.5" />
-            Set Start [
+            <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Set Start [</span>
           </button>
+
           <button
             type="button"
+            disabled={!isInteractive}
             onClick={setOutPointToPlayhead}
-            title="Set Out Point (End) at Playhead"
-            className="flex items-center gap-1 bg-gray-100 hover:bg-blue-50 text-xs font-medium text-gray-700 hover:text-blue-600 px-2.5 py-1.5 rounded transition-colors"
+            title="Set End Point at Playhead"
+            className="inline-flex items-center gap-1.5 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Flag className="w-3.5 h-3.5" />
-            Set End ]
+            <Flag className="w-3.5 h-3.5" strokeWidth={1.75} />
+            <span>Set End ]</span>
           </button>
-          <div className="h-4 w-px bg-gray-200 mx-1" />
+
           <button
             type="button"
+            disabled={!isInteractive}
             onClick={() => handlePreset(15)}
-            className="text-xs bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-600 px-2.5 py-1.5 rounded transition-colors"
+            className="bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             First 15s
           </button>
+
           <button
             type="button"
+            disabled={!isInteractive}
             onClick={() => handlePreset(30)}
-            className="text-xs bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-600 px-2.5 py-1.5 rounded transition-colors"
+            className="bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
             First 30s
           </button>
+
           <button
             type="button"
+            disabled={!isInteractive}
             onClick={handleReset}
-            className="text-xs flex items-center gap-1 bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-600 px-2.5 py-1.5 rounded transition-colors"
+            className="inline-flex items-center gap-1 bg-[#16191D] border border-[#2B3038] text-[#B0B6C0] hover:text-[#F1EFEA] hover:border-[#525A66] px-2.5 py-1.5 rounded-sm text-xs font-semibold transition-colors min-h-[34px] disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <RotateCcw className="w-3 h-3" />
-            Reset
+            <RotateCcw className="w-3 h-3" strokeWidth={1.75} />
+            <span>Full</span>
           </button>
         </div>
       </div>
 
-      {/* Time Ruler Bar */}
-      <div className="relative h-4 w-full flex justify-between px-1 text-[10px] font-mono text-gray-500">
+      {/* Time Ruler */}
+      <div className="w-full flex justify-between px-1 deck-tabular text-xs text-[#9CA3AF]">
         {ticks.map((t, idx) => (
-          <div key={idx} className="flex flex-col items-center">
-            <span className="leading-none">{formatDisplayTime(t)}</span>
-            <div className="w-px h-1.5 bg-gray-300 mt-0.5" />
+          <div
+            key={idx}
+            className={`${
+              idx % 2 === 1 ? "hidden sm:flex" : "flex"
+            } flex-col items-center whitespace-nowrap`}
+          >
+            <span className="leading-none">
+              {isInteractive ? formatDisplayTime(t) : "--:--.-"}
+            </span>
+            <div className="w-px h-1.5 bg-[#3D4450] mt-1" />
           </div>
         ))}
       </div>
 
-      {/* Main Interactive Timeline Track */}
+      {/* Interactive Timeline Track */}
       <div
         ref={trackRef}
         onClick={handleTrackClick}
-        className="relative h-16 bg-gray-50 rounded-lg border border-gray-200 overflow-hidden cursor-pointer shadow-inner"
+        className={`deck-well-inset relative h-14 border border-[#232830] rounded-sm overflow-hidden ${
+          isInteractive ? "cursor-pointer" : "cursor-default"
+        }`}
       >
-        {/* Track Grid Pattern */}
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.04)_1px,transparent_1px)] bg-[size:12px_100%]" />
+        {/* Fine Grid Pattern */}
+        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:16px_100%]" />
 
-        {/* Unselected Dimmed Overlay Left */}
-        <div
-          className="absolute top-0 bottom-0 left-0 bg-gray-900/40 pointer-events-none"
-          style={{ width: `${startPct}%` }}
-        />
-
-        {/* Selected Clip Highlight Box */}
-        <div
-          className="absolute top-0 bottom-0 bg-blue-500/20 border-t-2 border-b-2 border-blue-600"
-          style={{
-            left: `${startPct}%`,
-            width: `${endPct - startPct}%`,
-          }}
-        />
-
-        {/* Unselected Dimmed Overlay Right */}
-        <div
-          className="absolute top-0 bottom-0 right-0 bg-gray-900/40 pointer-events-none"
-          style={{ width: `${100 - endPct}%` }}
-        />
-
-        {/* LEFT TRIM HANDLE (Blue Drag Bar) */}
-        <div
-          onMouseDown={(e) => {
-            e.stopPropagation();
-            setDraggingHandle("start");
-          }}
-          className="absolute top-0 bottom-0 w-4 bg-blue-600 hover:bg-blue-700 cursor-ew-resize flex items-center justify-center rounded-l shadow-md z-20 transition-colors group"
-          style={{ left: `calc(${startPct}% - 4px)` }}
-        >
-          {/* Handle Grip Line */}
-          <div className="w-0.5 h-4 bg-white/90 rounded-full" />
-          {/* Tooltip */}
-          <div className="absolute -top-7 bg-blue-600 text-white font-mono font-bold text-[10px] px-1.5 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-            {formatDisplayTime(startSec)}
+        {!hasFile ? (
+          <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-[#9CA3AF]">
+            Load a video file above to scrub frames and drag trim boundaries.
           </div>
-        </div>
-
-        {/* RIGHT TRIM HANDLE (Blue Drag Bar) */}
-        <div
-          onMouseDown={(e) => {
-            e.stopPropagation();
-            setDraggingHandle("end");
-          }}
-          className="absolute top-0 bottom-0 w-4 bg-blue-600 hover:bg-blue-700 cursor-ew-resize flex items-center justify-center rounded-r shadow-md z-20 transition-colors group"
-          style={{ left: `calc(${endPct}% - 12px)` }}
-        >
-          {/* Handle Grip Line */}
-          <div className="w-0.5 h-4 bg-white/90 rounded-full" />
-          {/* Tooltip */}
-          <div className="absolute -top-7 bg-blue-600 text-white font-mono font-bold text-[10px] px-1.5 py-0.5 rounded shadow opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-            {formatDisplayTime(endSec)}
+        ) : previewUnavailable ? (
+          <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs text-[#9CA3AF]">
+            Timeline scrubbing is unavailable for this container in browser playback—FFmpeg WASM will still convert the full video.
           </div>
-        </div>
+        ) : (
+          <>
+            {/* Unselected Left Overlay */}
+            <div
+              className="absolute top-0 bottom-0 left-0 bg-[#090B0D]/75 pointer-events-none"
+              style={{ width: `${startPct}%` }}
+            />
 
-        {/* PLAYHEAD SCRUBBER (Red Line with Top Marker) */}
-        <div
-          onMouseDown={(e) => {
-            e.stopPropagation();
-            setDraggingHandle("playhead");
-          }}
-          className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-30 cursor-ew-resize group"
-          style={{ left: `${playheadPct}%` }}
-        >
-          {/* Red Playhead Marker */}
-          <div className="w-3 h-3 bg-red-500 -ml-1.25 -mt-1 rotate-45 rounded-xs shadow border border-white" />
-        </div>
+            {/* Selected Clip Window */}
+            <div
+              className={`absolute top-0 bottom-0 border-t-2 border-b-2 ${
+                trimEnabled
+                  ? "bg-[#F59E0B]/20 border-[#F59E0B]"
+                  : "bg-[#F1EFEA]/10 border-[#525A66]"
+              }`}
+              style={{
+                left: `${startPct}%`,
+                width: `${endPct - startPct}%`,
+              }}
+            />
+
+            {/* Unselected Right Overlay */}
+            <div
+              className="absolute top-0 bottom-0 right-0 bg-[#090B0D]/75 pointer-events-none"
+              style={{ width: `${100 - endPct}%` }}
+            />
+
+            {/* Left Trim Handle */}
+            <div
+              role="slider"
+              aria-label="Trim start handle"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(endSec)}
+              aria-valuenow={Math.round(startSec)}
+              tabIndex={0}
+              onKeyDown={(e) => handleSliderKeyDown("start", e)}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setDraggingHandle("start");
+              }}
+              className="absolute top-0 bottom-0 w-3.5 bg-[#F59E0B] hover:bg-[#FBBF24] cursor-ew-resize flex items-center justify-center z-20 transition-colors touch-none"
+              style={{ left: `calc(${startPct}% - 2px)` }}
+            >
+              <div className="w-0.5 h-5 bg-[#111317]" />
+            </div>
+
+            {/* Right Trim Handle */}
+            <div
+              role="slider"
+              aria-label="Trim end handle"
+              aria-valuemin={Math.round(startSec)}
+              aria-valuemax={Math.round(duration)}
+              aria-valuenow={Math.round(endSec)}
+              tabIndex={0}
+              onKeyDown={(e) => handleSliderKeyDown("end", e)}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setDraggingHandle("end");
+              }}
+              className="absolute top-0 bottom-0 w-3.5 bg-[#F59E0B] hover:bg-[#FBBF24] cursor-ew-resize flex items-center justify-center z-20 transition-colors touch-none"
+              style={{ left: `calc(${endPct}% - 12px)` }}
+            >
+              <div className="w-0.5 h-5 bg-[#111317]" />
+            </div>
+
+            {/* Playhead Scrubber */}
+            <div
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setDraggingHandle("playhead");
+              }}
+              className="absolute top-0 bottom-0 w-0.5 bg-[#EF4444] z-30 cursor-ew-resize touch-none"
+              style={{ left: `${playheadPct}%` }}
+            >
+              <div className="w-2.5 h-2.5 bg-[#EF4444] -ml-1 -mt-1 rotate-45 border border-[#F1EFEA]" />
+            </div>
+          </>
+        )}
       </div>
 
       {/* Action Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <button
           type="button"
           onClick={togglePreview}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-xs font-medium transition-colors"
+          disabled={!isInteractive}
+          className="inline-flex items-center justify-center gap-2 border border-[#3D4450] bg-[#16191D] hover:border-[#F59E0B] text-[#F1EFEA] px-4 py-2.5 rounded-sm text-xs font-semibold transition-colors min-h-[40px] disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
-          {isPlaying ? "Pause Preview" : "Play Trimmed Segment"}
+          {isPlaying ? (
+            <>
+              <Pause className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} />
+              <span>Pause Preview</span>
+            </>
+          ) : (
+            <>
+              <Play className="w-3.5 h-3.5 text-[#F59E0B]" strokeWidth={2} />
+              <span>{trimEnabled ? "Play Trimmed Segment" : "Play Full Video"}</span>
+            </>
+          )}
         </button>
 
-        {/* Metadata Badges */}
-        <div className="flex items-center gap-3 text-xs font-mono">
-          <div className="bg-gray-50 px-3 py-1.5 rounded-md border border-gray-200 text-gray-700">
-            <span className="text-gray-400">Start: </span>
-            <span className="text-blue-600 font-semibold">{formatDisplayTime(startSec)}</span>
+        <div className="deck-well-inset border border-[#232830] rounded-sm px-3.5 py-2 flex flex-wrap items-center justify-between sm:justify-start gap-x-4 gap-y-1 deck-tabular text-xs">
+          <div>
+            <span className="text-[#9CA3AF] mr-1.5">START</span>
+            <span className="font-semibold text-[#F1EFEA]">
+              {isInteractive ? formatDisplayTime(startSec) : "00:00.0"}
+            </span>
           </div>
-          <div className="bg-gray-50 px-3 py-1.5 rounded-md border border-gray-200 text-gray-700">
-            <span className="text-gray-400">End: </span>
-            <span className="text-blue-600 font-semibold">{formatDisplayTime(endSec)}</span>
+          <span className="hidden sm:inline text-[#3D4450]" aria-hidden="true">
+            |
+          </span>
+          <div>
+            <span className="text-[#9CA3AF] mr-1.5">END</span>
+            <span className="font-semibold text-[#F1EFEA]">
+              {isInteractive ? formatDisplayTime(endSec) : "00:00.0"}
+            </span>
           </div>
-          <div className="bg-emerald-50 px-3 py-1.5 rounded-md border border-emerald-200 text-emerald-700 font-semibold">
-            <span>Duration: </span>
-            <span>{formatDisplayTime(Math.max(0, endSec - startSec))}</span>
+          <span className="hidden sm:inline text-[#3D4450]" aria-hidden="true">
+            |
+          </span>
+          <div>
+            <span className="text-[#9CA3AF] mr-1.5">SPAN</span>
+            <span
+              className={`font-semibold ${
+                trimEnabled && isInteractive
+                  ? "text-[#F59E0B]"
+                  : isInteractive
+                  ? "text-[#F1EFEA]"
+                  : "text-[#9CA3AF]"
+              }`}
+            >
+              {isInteractive
+                ? formatDisplayTime(Math.max(0, endSec - startSec))
+                : "00:00.0"}
+            </span>
           </div>
         </div>
       </div>

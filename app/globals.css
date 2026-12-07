@@ -2,7 +2,39 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/archivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/archivo-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   --cyber-black: #0a0a0a;
@@ -67,7 +99,7 @@
 
   .cyber-panel-header {
     @apply px-4 py-3 border-b border-cyber-border bg-cyber-gray/50;
-    font-family: 'Space Grotesk', sans-serif;
+    font-family: 'Archivo', sans-serif;
     letter-spacing: 0.1em;
     text-transform: uppercase;
     font-size: 0.75rem;
@@ -171,7 +203,7 @@
   .cyber-accordion-trigger {
     @apply w-full px-4 py-3 text-left flex items-center justify-between;
     @apply hover:bg-cyber-gray/50 transition-colors;
-    font-family: 'Space Grotesk', sans-serif;
+    font-family: 'Archivo', sans-serif;
     letter-spacing: 0.05em;
     text-transform: uppercase;
     font-size: 0.8rem;
@@ -258,7 +290,7 @@
 
   /* Section Headers */
   .section-header {
-    font-family: 'Space Grotesk', sans-serif;
+    font-family: 'Archivo', sans-serif;
     @apply text-cyber-text uppercase tracking-widest text-sm font-semibold mb-4;
   }
 
@@ -303,4 +335,160 @@
   background-size: 100% 4px;
   pointer-events: none;
   z-index: 10;
+}
+
+/* Broadcast Master-Control Transport Bay (Homepage) */
+.deck-surface {
+  --deck-chassis: #16191d;
+  --deck-panel: #1d2127;
+  --deck-well: #0e1013;
+  --deck-rule: #2b3038;
+  --deck-rule-strong: #3d4450;
+  --deck-ink: #f1efea;
+  --deck-ink-secondary: #b0b6c0;
+  --deck-ink-muted: #828995;
+  --deck-amber: #f59e0b;
+  --deck-amber-hover: #fbbf24;
+  --deck-emerald: #10b981;
+  --deck-danger: #ef4444;
+
+  background-color: var(--deck-chassis);
+  color: var(--deck-ink);
+  font-family: "Archivo", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+  caret-color: var(--deck-amber);
+  accent-color: var(--deck-amber);
+  scrollbar-color: #3a404a #0e1013;
+}
+
+/* Brand-consistent native progress bars inside .deck-surface */
+.deck-surface progress.deck-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  background-color: #232830;
+  height: 6px;
+}
+
+.deck-surface progress.deck-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.deck-surface progress.deck-progress::-webkit-progress-value {
+  background-color: var(--deck-amber);
+  transition: inline-size 0.2s ease-out;
+}
+
+.deck-surface progress.deck-progress::-moz-progress-bar {
+  background-color: var(--deck-amber);
+  transition: inline-size 0.2s ease-out;
+}
+
+/* Range slider fallback & styling inside .deck-surface */
+.deck-surface input[type="range"].deck-range {
+  accent-color: var(--deck-amber);
+  background: transparent;
+  cursor: pointer;
+}
+
+@supports not (accent-color: #f59e0b) {
+  .deck-surface input[type="range"].deck-range {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .deck-surface input[type="range"].deck-range::-webkit-slider-runnable-track {
+    height: 6px;
+    background: #232830;
+  }
+
+  .deck-surface input[type="range"].deck-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    background: var(--deck-amber);
+    margin-top: -5px;
+  }
+
+  .deck-surface input[type="range"].deck-range::-moz-range-track {
+    height: 6px;
+    background: #232830;
+  }
+
+  .deck-surface input[type="range"].deck-range::-moz-range-thumb {
+    width: 16px;
+    height: 16px;
+    border: none;
+    background: var(--deck-amber);
+  }
+}
+
+.deck-surface ::selection {
+  background-color: var(--deck-amber);
+  color: #111317;
+}
+
+.deck-surface::-webkit-scrollbar,
+.deck-surface *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.deck-surface::-webkit-scrollbar-track,
+.deck-surface *::-webkit-scrollbar-track {
+  background: #0e1013;
+}
+
+.deck-surface::-webkit-scrollbar-thumb,
+.deck-surface *::-webkit-scrollbar-thumb {
+  background: #3a404a;
+  border-radius: 2px;
+}
+
+.deck-surface::-webkit-scrollbar-thumb:hover,
+.deck-surface *::-webkit-scrollbar-thumb:hover {
+  background: #525a66;
+}
+
+.deck-surface :is(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--deck-amber);
+  outline-offset: 2px;
+}
+
+.deck-well-inset {
+  background-color: var(--deck-well);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+}
+
+.deck-chassis-elevation {
+  background-color: var(--deck-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.deck-tabular {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes deck-tally-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.deck-tally-led {
+  animation: deck-tally-pulse 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deck-tally-led {
+    animation: none;
+  }
+  .deck-surface * {
+    transition-duration: 0.01ms !important;
+  }
 }
