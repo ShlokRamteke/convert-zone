@@ -1,7 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
-
 export const alt = "ConvertZone - In-Browser Local Media Converter";
 export const size = {
   width: 1200,
@@ -17,175 +15,293 @@ export default async function Image() {
           width: "100%",
           height: "100%",
           display: "flex",
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-          backgroundColor: "#ffffff",
-          backgroundImage:
-            "radial-gradient(circle at 10% 20%, rgba(37, 99, 235, 0.05) 0%, transparent 40%), radial-gradient(circle at 90% 80%, rgba(6, 182, 212, 0.08) 0%, transparent 40%)",
-          padding: "60px 80px",
+          padding: "36px 44px",
+          backgroundColor: "#16191D",
+          color: "#F1EFEA",
           fontFamily: "system-ui, -apple-system, sans-serif",
           boxSizing: "border-box",
         }}
       >
-        {/* Left Column: Typography & Content */}
         <div
           style={{
+            width: "100%",
+            height: "100%",
             display: "flex",
             flexDirection: "column",
-            alignItems: "flex-start",
-            maxWidth: "640px",
-            zIndex: 10,
+            backgroundColor: "#1D2127",
+            border: "1px solid #2B3038",
           }}
         >
-          {/* Badge */}
+          {/* Top Chassis Bar */}
           <div
             style={{
+              height: "68px",
+              padding: "0 32px",
+              backgroundColor: "#13161A",
+              borderBottom: "1px solid #2B3038",
               display: "flex",
               alignItems: "center",
-              gap: "8px",
-              backgroundColor: "rgba(16, 185, 129, 0.12)",
-              color: "#059669",
-              padding: "6px 16px",
-              borderRadius: "9999px",
-              fontSize: "18px",
-              fontWeight: "700",
-              letterSpacing: "-0.01em",
-              marginBottom: "24px",
+              justifyContent: "space-between",
             }}
           >
-            🔒 100% Local &amp; Private Processing
-          </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+              <svg
+                width="34"
+                height="34"
+                viewBox="0 0 48 48"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <rect
+                  x="2"
+                  y="2"
+                  width="44"
+                  height="44"
+                  rx="8"
+                  fill="#1E2228"
+                  stroke="#3D4450"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M 28 13 C 34 13 37 18 37 24 C 37 29 33 34 27 35"
+                  stroke="#F1EFEA"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <path d="M 23 35 L 28 32 L 28 38 Z" fill="#F1EFEA" />
+                <path
+                  d="M 20 35 C 14 35 11 30 11 24 C 11 19 15 14 21 13"
+                  stroke="#F1EFEA"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                  fill="none"
+                />
+                <path d="M 25 13 L 20 16 L 20 10 Z" fill="#F1EFEA" />
+                <circle cx="24" cy="24" r="3.2" fill="#F59E0B" />
+              </svg>
+              <span style={{ fontSize: "24px", fontWeight: 800, color: "#F1EFEA" }}>
+                ConvertZone
+              </span>
+              <span style={{ fontSize: "14px", color: "#9CA3AF", marginLeft: "6px" }}>
+                / FFmpeg WASM + WaveSurfer
+              </span>
+            </div>
 
-          {/* Title */}
-          <div
-            style={{
-              fontSize: "52px",
-              fontWeight: "800",
-              lineHeight: "1.15",
-              color: "#0f172a",
-              letterSpacing: "-0.03em",
-              marginBottom: "20px",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            <span>ConvertZone – In-</span>
-            <span>Browser Local Media</span>
-            <span
+            <div
               style={{
-                background: "linear-gradient(90deg, #2563eb 0%, #06b6d4 100%)",
-                backgroundClip: "text",
-                WebkitBackgroundClip: "text",
-                color: "transparent",
+                backgroundColor: "#0E1013",
+                border: "1px solid #2B3038",
+                padding: "8px 14px",
+                display: "flex",
+                alignItems: "center",
+                gap: "10px",
               }}
             >
-              Converter
-            </span>
+              <div
+                style={{
+                  width: "9px",
+                  height: "9px",
+                  borderRadius: "9999px",
+                  backgroundColor: "#10B981",
+                }}
+              />
+              <span
+                style={{
+                  fontFamily: "monospace",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  color: "#F1EFEA",
+                }}
+              >
+                0 B TX · LOCAL RAM
+              </span>
+            </div>
           </div>
 
-          {/* Description */}
-          <div
-            style={{
-              fontSize: "22px",
-              lineHeight: "1.45",
-              color: "#64748b",
-              marginBottom: "32px",
-            }}
-          >
-            Convert videos, images, and audio directly in your browser. 100% private, 0 bytes uploaded to servers.
-          </div>
-
-          {/* Action CTA Button */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "#2563eb",
-              color: "#ffffff",
-              padding: "14px 32px",
-              borderRadius: "12px",
-              fontSize: "20px",
-              fontWeight: "700",
-              boxShadow: "0 10px 25px -5px rgba(37, 99, 235, 0.4)",
-            }}
-          >
-            Start Free →
-          </div>
-        </div>
-
-        {/* Right Column: Visual Brand Icon */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            position: "relative",
-          }}
-        >
-          {/* Background Decorative Rings */}
-          <div
-            style={{
-              position: "absolute",
-              width: "440px",
-              height: "440px",
-              borderRadius: "50%",
-              backgroundColor: "rgba(37, 99, 235, 0.08)",
-              filter: "blur(20px)",
-            }}
-          />
-          <div
-            style={{
-              position: "absolute",
-              width: "360px",
-              height: "360px",
-              borderRadius: "50%",
-              backgroundColor: "rgba(16, 185, 129, 0.08)",
-              transform: "translate(-30px, -30px)",
-            }}
-          />
-
-          {/* Main App Icon Container */}
-          <div
-            style={{
-              width: "320px",
-              height: "320px",
-              borderRadius: "72px",
-              background: "linear-gradient(135deg, #2563eb 0%, #06b6d4 100%)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxShadow:
-                "0 25px 50px -12px rgba(37, 99, 235, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.2) inset",
-            }}
-          >
-            {/* SVG Logo Mark inside Icon */}
-            <svg
-              width="210"
-              height="210"
-              viewBox="0 0 48 48"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
+          {/* Main Split */}
+          <div style={{ flex: 1, display: "flex", flexDirection: "row" }}>
+            <div
+              style={{
+                width: "56%",
+                padding: "40px 38px 36px 36px",
+                borderRight: "1px solid #2B3038",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+              }}
             >
-              <path
-                d="M 28 13 C 34 13 37 18 37 24 C 37 29 33 34 27 35"
-                stroke="#ffffff"
-                strokeWidth="3.8"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <path d="M 23 35 L 28 32 L 28 38 Z" fill="#ffffff" />
-              <path
-                d="M 20 35 C 14 35 11 30 11 24 C 11 19 15 14 21 13"
-                stroke="#ffffff"
-                strokeWidth="3.8"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <path d="M 25 13 L 20 16 L 20 10 Z" fill="#ffffff" />
-              <circle cx="24" cy="24" r="3.5" fill="#ffffff" />
-            </svg>
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <div
+                  style={{
+                    fontSize: "50px",
+                    fontWeight: 800,
+                    lineHeight: 1.06,
+                    letterSpacing: "-0.03em",
+                    color: "#F1EFEA",
+                    marginBottom: "18px",
+                    display: "flex",
+                    flexDirection: "column",
+                  }}
+                >
+                  <span>Convert media locally.</span>
+                  <span style={{ color: "#F59E0B" }}>Zero bytes uploaded.</span>
+                </div>
+                <div
+                  style={{
+                    fontSize: "19px",
+                    lineHeight: 1.5,
+                    color: "#B0B6C0",
+                    marginBottom: "24px",
+                  }}
+                >
+                  Convert video, image, and audio files, upscale to 4K Lanczos, and trim timelines straight inside your browser&apos;s memory.
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                  <div
+                    style={{
+                      backgroundColor: "#F59E0B",
+                      color: "#111317",
+                      fontSize: "16px",
+                      fontWeight: 800,
+                      padding: "13px 22px",
+                      display: "flex",
+                      alignItems: "center",
+                    }}
+                  >
+                    Load Media File →
+                  </div>
+                  <span style={{ fontFamily: "monospace", fontSize: "13px", color: "#9CA3AF" }}>
+                    Free · No sign-in
+                  </span>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  paddingTop: "20px",
+                  borderTop: "1px solid #2B3038",
+                  display: "flex",
+                  gap: "10px",
+                }}
+              >
+                {["Video Engine", "Image Lab", "Audio Suite", "Quick Convert"].map((studio) => (
+                  <div
+                    key={studio}
+                    style={{
+                      backgroundColor: "#16191D",
+                      border: "1px solid #3D4450",
+                      color: "#F1EFEA",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      padding: "8px 13px",
+                    }}
+                  >
+                    {studio}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div
+              style={{
+                width: "44%",
+                backgroundColor: "#181B20",
+                padding: "28px",
+                display: "flex",
+                flexDirection: "column",
+              }}
+            >
+              <div
+                style={{
+                  flex: 1,
+                  backgroundColor: "#0E1013",
+                  border: "1px solid #10B981",
+                  padding: "20px 22px",
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "space-between",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    paddingBottom: "12px",
+                    borderBottom: "1px solid #232830",
+                    fontSize: "12px",
+                  }}
+                >
+                  <span style={{ fontWeight: 700, color: "#B0B6C0" }}>LOCAL INTAKE BAY</span>
+                  <span style={{ fontFamily: "monospace", fontWeight: 600, color: "#10B981" }}>
+                    VERIFIED · 0 B TX
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div
+                    style={{
+                      backgroundColor: "#16191D",
+                      border: "1px solid #2B3038",
+                      padding: "14px 16px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                      <span style={{ fontSize: "14px", fontWeight: 700, color: "#F1EFEA" }}>
+                        4K Lanczos · Timeline Trim
+                      </span>
+                      <span style={{ fontFamily: "monospace", fontSize: "11px", color: "#9CA3AF", marginTop: "4px" }}>
+                        MP4 · WEBM · MOV · GIF · AVI · MKV
+                      </span>
+                    </div>
+                    <span style={{ fontFamily: "monospace", fontSize: "11px", fontWeight: 600, color: "#10B981" }}>
+                      0 B UPLOADED
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      backgroundColor: "#16191D",
+                      border: "1px solid #2B3038",
+                      padding: "14px 16px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexDirection: "column" }}>
+                      <span style={{ fontSize: "14px", fontWeight: 700, color: "#F1EFEA" }}>
+                        Batch Optimize · Waveform Gain
+                      </span>
+                      <span style={{ fontFamily: "monospace", fontSize: "11px", color: "#9CA3AF", marginTop: "4px" }}>
+                        WEBP · PNG · JPG · MP3 · WAV · FLAC
+                      </span>
+                    </div>
+                    <span style={{ fontFamily: "monospace", fontSize: "11px", fontWeight: 600, color: "#10B981" }}>
+                      0 B UPLOADED
+                    </span>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    paddingTop: "12px",
+                    borderTop: "1px solid #232830",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontFamily: "monospace",
+                    fontSize: "11px",
+                    color: "#9CA3AF",
+                  }}
+                >
+                  <span>Your files. Your device. Your privacy.</span>
+                  <span style={{ color: "#F1EFEA" }}>100% WASM</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
